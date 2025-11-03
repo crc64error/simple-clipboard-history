@@ -27,6 +27,11 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
     /// Private and immutable (let) because the window doesn't change which manager it uses.
     private let clipboardManager: ClipboardManager
 
+    /// The application that was active before this window opened.
+    /// We need to restore focus to this app before pasting so the paste goes to the right place.
+    /// Optional because in rare cases there might not be a previous app.
+    private let previousApplication: NSRunningApplication?
+
     /// The table view that displays the clipboard history items.
     /// Implicitly unwrapped (!) because it's created in setupUI() and always exists after.
     private var tableView: NSTableView!
@@ -41,9 +46,12 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
     /// 3. Centers the window on screen
     /// 4. Registers to auto-close when focus is lost
     ///
-    /// - Parameter clipboardManager: The clipboard manager containing history to display
-    init(clipboardManager: ClipboardManager) {
+    /// - Parameters:
+    ///   - clipboardManager: The clipboard manager containing history to display
+    ///   - previousApplication: The application that had focus before opening this window (used to restore focus when pasting)
+    init(clipboardManager: ClipboardManager, previousApplication: NSRunningApplication? = nil) {
         self.clipboardManager = clipboardManager
+        self.previousApplication = previousApplication
 
         // Create the window with specific configuration
         let window = NSWindow(
@@ -305,7 +313,8 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
     /// This method:
     /// 1. Copies the item to the system clipboard
     /// 2. Closes the history window
-    /// 3. Simulates Command+V to paste into the active application
+    /// 3. Restores focus to the previous application
+    /// 4. Simulates Command+V to paste into the active application
     ///
     /// The delay before simulating paste allows time for:
     /// - The window to close
@@ -323,10 +332,17 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
         // Close this window immediately
         close()
 
+        // Restore focus to the previous application (the one that was active before we opened)
+        // This is critical - without this, the paste will go nowhere or to the wrong app
+        if let previousApp = previousApplication {
+            previousApp.activate(options: [.activateIgnoringOtherApps])
+        }
+
         // Wait a moment, then simulate Command+V
         // DispatchQueue.main.asyncAfter schedules code to run later on the main thread
-        // .now() + 0.1 means "100 milliseconds from now"
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+        // .now() + 0.2 means "200 milliseconds from now"
+        // We increased the delay from 0.1 to 0.2 to give the previous app more time to activate
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             self.simulatePaste()
         }
     }

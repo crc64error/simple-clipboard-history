@@ -160,13 +160,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// The @objc attribute is required because this method is called via Objective-C's
     /// selector mechanism (used by NSMenuItem's action property).
     @objc func showHistory() {
+        // IMPORTANT: Capture which application currently has focus BEFORE we show our window
+        // We'll need to return focus to this app after the user selects an item to paste
+        let previousApp = NSWorkspace.shared.frontmostApplication
+
         // Close any existing history window first
         // This ensures we only have one window open at a time
         historyWindow?.close()
 
         // Create a new history window, passing in our clipboard manager
-        // so it can access the clipboard history
-        historyWindow = ClipboardHistoryWindow(clipboardManager: clipboardManager)
+        // and the previously active application so it can restore focus later
+        historyWindow = ClipboardHistoryWindow(
+            clipboardManager: clipboardManager,
+            previousApplication: previousApp
+        )
 
         // Show the window (makes it visible)
         // showWindow is a method on NSWindowController that shows its managed window
