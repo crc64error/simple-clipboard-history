@@ -247,10 +247,11 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
 
     /// Handles keyboard input for the window.
     ///
-    /// Supports three types of keyboard shortcuts:
+    /// Supports four types of keyboard shortcuts:
     /// - Number keys 1-9, 0: Select and paste items 1-10 (0 = item 10)
     /// - Escape: Close window without pasting
     /// - Enter/Return: Paste currently highlighted item
+    /// - Delete/Backspace: Remove the highlighted item from history
     ///
     /// This method overrides NSResponder's keyDown to intercept keys before
     /// they reach the table view.
@@ -286,6 +287,18 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
         // Key code 53 is the ESC key (macOS uses virtual key codes)
         if event.keyCode == 53 {
             close()
+            return
+        }
+
+        // Handle Delete/Backspace key to remove the selected item from history
+        // Key code 51 is the Delete key (backspace)
+        if event.keyCode == 51 {
+            let selectedRow = tableView.selectedRow
+
+            // Only delete if a row is actually selected (-1 means no selection)
+            if selectedRow >= 0 {
+                deleteItem(at: selectedRow)
+            }
             return
         }
 
@@ -436,7 +449,9 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
         let contentLabel = NSTextField(wrappingLabelWithString: item.content)
 
         // Position next to the number, with some padding
-        contentLabel.frame = NSRect(x: 50, y: 5, width: tableView.bounds.width - 60, height: 50)
+        // Width leaves room for the number label on the left AND the trash
+        // button on the right edge
+        contentLabel.frame = NSRect(x: 50, y: 5, width: tableView.bounds.width - 95, height: 50)
 
         contentLabel.font = NSFont.systemFont(ofSize: 12)
 
@@ -448,7 +463,69 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
 
         cellView.addSubview(contentLabel)
 
+        // Create the trash button (deletes this single item from history)
+        // NSButton(image:target:action:) creates an icon-only button
+        let deleteButton = NSButton(
+            image: NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete item")!,
+            target: self,
+            action: #selector(deleteButtonClicked(_:))
+        )
+
+        // Position at the right edge of the row, vertically centered
+        deleteButton.frame = NSRect(x: tableView.bounds.width - 38, y: 18, width: 28, height: 24)
+
+        // Borderless so only the trash icon shows (no button bezel)
+        deleteButton.isBordered = false
+
+        // Store the row index in the button's tag so the click handler
+        // knows WHICH item to delete. Tags are integers attached to views.
+        deleteButton.tag = row
+
+        cellView.addSubview(deleteButton)
+
         return cellView
+    }
+
+    // MARK: - Item Deletion
+
+    /// Called when the user clicks a row's trash button.
+    ///
+    /// Deletes that single item from history and refreshes the table so the
+    /// remaining items renumber correctly (1-9, 0).
+    ///
+    /// Note: clicking the button does NOT trigger the row's double-click
+    /// paste action - NSButton consumes the click itself.
+    ///
+    /// - Parameter sender: The clicked button; its tag holds the row index
+    @objc private func deleteButtonClicked(_ sender: NSButton) {
+        deleteItem(at: sender.tag)
+    }
+
+    /// Deletes the history item at the given row and refreshes the table.
+    ///
+    /// Shared by the trash buttons and the Delete key shortcut.
+    ///
+    /// - Parameter row: The index of the item to delete
+    private func deleteItem(at row: Int) {
+        // Validate the row against the current history
+        guard row >= 0 && row < clipboardManager.history.count else { return }
+
+        // Remove from history (this also persists the change to disk)
+        clipboardManager.deleteItem(at: row)
+
+        // Rebuild the table: rows shift up and number labels renumber.
+        // reloadData() re-queries numberOfRows and rebuilds visible cells,
+        // which also reassigns correct row indices to the trash button tags.
+        tableView.reloadData()
+
+        // Keep a sensible selection so Delete can be pressed repeatedly:
+        // select the row that took the deleted row's place, or the new
+        // last row if we deleted the final item
+        let itemCount = clipboardManager.history.count
+        if itemCount > 0 {
+            let rowToSelect = min(row, itemCount - 1)
+            tableView.selectRowIndexes(IndexSet(integer: rowToSelect), byExtendingSelection: false)
+        }
     }
 
     /// Determines whether a row can be selected.

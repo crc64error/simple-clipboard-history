@@ -42,16 +42,34 @@ class ClipboardManager {
     /// Constant (let) because this limit doesn't change at runtime.
     private let maxHistorySize = 10
 
+    /// Handles encrypted persistence of history to disk.
+    /// This lets history survive app restarts and logouts - see HistoryStore
+    /// for the security design (AES-GCM encryption, key in the Keychain).
+    private let store = HistoryStore()
+
+    // MARK: - Initialization
+
+    /// Restores any previously saved history when the manager is created.
+    ///
+    /// The history was encrypted on disk by HistoryStore; load() decrypts it
+    /// using the key in the user's Keychain. If there's no saved history
+    /// (first launch) or decryption fails, we simply start with an empty list.
+    init() {
+        history = store.load()
+    }
+
     // MARK: - ClipboardItem
 
     /// Represents a single item in the clipboard history.
     ///
     /// Conforming to Equatable allows us to compare items and remove duplicates.
+    /// Conforming to Codable allows items to be serialized to JSON for
+    /// encrypted persistence (see HistoryStore).
     /// Using a struct (value type) instead of class (reference type) because:
     /// - ClipboardItems are immutable (let properties)
     /// - We don't need reference semantics
     /// - Structs are simpler and more efficient for small data like this
-    struct ClipboardItem: Equatable {
+    struct ClipboardItem: Equatable, Codable {
         /// The text content that was copied.
         let content: String
 
@@ -128,6 +146,30 @@ class ClipboardManager {
     /// Note: This only clears our app's history, not the system clipboard itself.
     func clearHistory() {
         history.removeAll()
+
+        // Also remove the encrypted file from disk, so no copy of the
+        // cleared history remains anywhere
+        store.deleteFile()
+    }
+
+    /// Deletes a single item from history.
+    ///
+    /// Called when the user clicks the trash icon next to an item or presses
+    /// the Delete key with an item selected. Useful for removing one sensitive
+    /// item (a password, for example) without wiping the whole history.
+    ///
+    /// Note: If this item is also the CURRENT system clipboard content, it
+    /// remains pasteable via Cmd+V - we only control our own history.
+    ///
+    /// - Parameter index: The position of the item to remove (0 = most recent)
+    func deleteItem(at index: Int) {
+        // Guard against out-of-bounds indices (e.g. stale UI state)
+        guard index >= 0 && index < history.count else { return }
+
+        history.remove(at: index)
+
+        // Persist the updated history so the deletion survives a restart
+        store.save(history)
     }
 
     // MARK: - Private Methods
@@ -187,6 +229,9 @@ class ClipboardManager {
             // Array() converts the result back to a full array
             history = Array(history.prefix(maxHistorySize))
         }
+
+        // Persist the updated history (encrypted) so it survives restarts
+        store.save(history)
     }
 
     /// Copies a history item back to the system clipboard.

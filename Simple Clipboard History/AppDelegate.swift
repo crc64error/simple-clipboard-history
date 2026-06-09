@@ -39,6 +39,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// and is nil when not displayed.
     var historyWindow: ClipboardHistoryWindow?
 
+    /// Gates history access behind Touch ID / Apple Watch / password.
+    /// See AuthManager for how the timeout-based re-authentication works.
+    let authManager = AuthManager()
+
     // MARK: - Application Lifecycle
 
     /// Called when the application finishes launching and is ready to run.
@@ -99,6 +103,33 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             keyEquivalent: ""
         ))
 
+        // Require Authentication submenu (security feature)
+        // Lets the user choose when viewing history requires Touch ID /
+        // Apple Watch / password: never, every time, or after a grace period
+        let authMenuItem = NSMenuItem(title: "Require Authentication", action: nil, keyEquivalent: "")
+        let authSubmenu = NSMenu()
+
+        // Each option's tag stores its timeout in seconds (-1 = off, 0 = always)
+        // The tag is how setAuthTimeout knows which option was clicked
+        let authOptions: [(title: String, seconds: Int)] = [
+            ("Off", -1),
+            ("Every Time", 0),
+            ("After 1 Minute", 60),
+            ("After 15 Minutes", 900),
+            ("After 1 Hour", 3600)
+        ]
+        for option in authOptions {
+            let item = NSMenuItem(
+                title: option.title,
+                action: #selector(setAuthTimeout(_:)),
+                keyEquivalent: ""
+            )
+            item.tag = option.seconds
+            authSubmenu.addItem(item)
+        }
+        authMenuItem.submenu = authSubmenu
+        menu.addItem(authMenuItem)
+
         // Launch at Login toggle
         menu.addItem(NSMenuItem(
             title: "Launch at Login",
@@ -124,6 +155,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Set the initial state of the "Clear on Screen Lock" menu item
         updateClearOnLockMenuItem()
+
+        // Set the initial checkmark in the "Require Authentication" submenu
+        updateAuthTimeoutMenuItems()
 
         // Create and start the clipboard monitor
         // This will begin polling the system clipboard for changes
@@ -160,10 +194,34 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// The @objc attribute is required because this method is called via Objective-C's
     /// selector mechanism (used by NSMenuItem's action property).
     @objc func showHistory() {
-        // IMPORTANT: Capture which application currently has focus BEFORE we show our window
-        // We'll need to return focus to this app after the user selects an item to paste
+        // IMPORTANT: Capture which application currently has focus BEFORE anything else -
+        // before the authentication prompt appears AND before we show our window.
+        // We'll need to return focus to this app after the user selects an item to paste.
         let previousApp = NSWorkspace.shared.frontmostApplication
 
+        // Check whether the user needs to authenticate first (Touch ID / Apple
+        // Watch / password). If the "Require Authentication" setting is Off or
+        // the user authenticated recently, this calls back immediately with true.
+        // The callback always runs on the main thread, so UI work is safe.
+        authManager.authenticateIfNeeded { [weak self] success in
+            // Only show history if authentication succeeded (or wasn't needed).
+            // If the user cancelled or failed auth, do nothing - their history
+            // stays hidden.
+            guard success, let self = self else { return }
+
+            self.presentHistoryWindow(previousApp: previousApp)
+        }
+    }
+
+    /// Creates and presents the history window.
+    ///
+    /// Separated from showHistory() because the window can only be shown
+    /// AFTER the authentication check completes (which may be asynchronous
+    /// if the system prompt is displayed).
+    ///
+    /// - Parameter previousApp: The app that had focus before the user invoked
+    ///   the history window (captured before any prompts appeared)
+    private func presentHistoryWindow(previousApp: NSRunningApplication?) {
         // Close any existing history window first
         // This ensures we only have one window open at a time
         historyWindow?.close()
@@ -187,6 +245,39 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Activate our app, bringing it to the foreground
         // ignoringOtherApps: true means we steal focus even if another app is active
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Sets the authentication timeout from a "Require Authentication" menu selection.
+    ///
+    /// The menu item's tag holds the timeout in seconds (-1 = off, 0 = every time).
+    ///
+    /// - Parameter sender: The clicked submenu item
+    @objc func setAuthTimeout(_ sender: NSMenuItem) {
+        authManager.timeout = TimeInterval(sender.tag)
+
+        // If the user just turned the feature on or shortened the window,
+        // make it take effect immediately rather than honoring an old grace period
+        authManager.lockNow()
+
+        // Move the checkmark to the newly selected option
+        updateAuthTimeoutMenuItems()
+    }
+
+    /// Updates the checkmarks in the "Require Authentication" submenu so the
+    /// currently active option shows a check.
+    ///
+    /// Called at launch and after the user picks a different option.
+    func updateAuthTimeoutMenuItems() {
+        // Find the submenu by walking the menu structure
+        guard let menu = statusItem?.menu,
+              let authItem = menu.item(withTitle: "Require Authentication"),
+              let submenu = authItem.submenu else { return }
+
+        // Check the item whose tag matches the current setting, uncheck the rest
+        let currentTimeout = Int(authManager.timeout)
+        for item in submenu.items {
+            item.state = item.tag == currentTimeout ? .on : .off
+        }
     }
 
     /// Toggles the "Launch at Login" setting.
@@ -301,6 +392,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if shouldClear {
             clipboardManager.clearHistory()
         }
+
+        // Always require re-authentication after the screen locks (if the
+        // "Require Authentication" feature is enabled). Someone unlocking
+        // the Mac later shouldn't inherit an old authentication grace period.
+        authManager.lockNow()
     }
 
     /// Called just before the application terminates.
