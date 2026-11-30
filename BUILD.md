@@ -1,6 +1,6 @@
 # Building Simple Clipboard History
 
-This guide walks you through building the app from source, from opening the project to installing it on your Mac.
+This guide walks you through building the Mac app from source, from opening the project to installing it on your Mac. The iPhone target is a separate scheme. Steps for that build are in [IOS.md](IOS.md). Use the Mac scheme if you are testing the menu bar app.
 
 ## Prerequisites
 

@@ -9,7 +9,7 @@ This directory contains the master SVG icon for Simple Clipboard History (Wayfar
    - Master size: 1024x1024
    - Keep it clean and scalable
 
-2. **Generate PNG assets**:
+2. **Generate PNG assets** (Mac sizes, plus an opaque 1024 iOS icon):
    ```bash
    ./generate-icons.sh
    ```

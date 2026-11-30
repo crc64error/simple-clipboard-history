@@ -130,9 +130,22 @@ cat > "$OUTPUT_DIR/Contents.json" << 'EOF'
 }
 EOF
 
+# iOS uses one opaque 1024 icon. The Mac PNG still has transparent corners
+# from the rounded SVG, and App Store rejects an alpha channel, so flatten
+# those pixels onto the icon background.
+IOS_ICON_DIR="$SCRIPT_DIR/Simple Clipboard History iOS/Assets.xcassets/AppIcon.appiconset"
+if command -v python3 >/dev/null 2>&1; then
+    echo ""
+    echo -e "${YELLOW}Generating opaque iOS AppIcon.png ...${NC}"
+    python3 "$SCRIPT_DIR/icon-source/export-ios-icon.py" "$OUTPUT_DIR/icon_512x512@2x.png"
+else
+    echo -e "${YELLOW}python3 not found; left the existing iOS AppIcon.png unchanged.${NC}"
+fi
+
 echo ""
 echo -e "${GREEN}✓ Icon generation complete!${NC}"
 echo "Generated 10 PNG files in: $OUTPUT_DIR"
+echo "iOS icon: $IOS_ICON_DIR/AppIcon.png"
 echo ""
 echo "Next steps:"
 echo "1. Open Xcode and verify the icons appear in Assets.xcassets"
