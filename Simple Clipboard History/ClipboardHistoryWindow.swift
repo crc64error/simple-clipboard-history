@@ -10,7 +10,8 @@ import Cocoa
 /// - Keyboard shortcuts for quick selection (press 1-9 or 0)
 /// - Mouse interaction (double-click to paste)
 /// - Automatic window centering and dismissal
-/// - Simulating Command+V to paste the selected item
+/// - Copying the selected item, then either telling the user to press ⌘V
+///   or (only if Paste Automatically is on) simulating Command+V
 ///
 /// Design Pattern: NSWindowController
 /// - Manages a single window and its content
@@ -27,6 +28,11 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
     /// Private and immutable (let) because the window doesn't change which manager it uses.
     private let clipboardManager: ClipboardManager
 
+    /// The application that was active before this window opened.
+    /// We need to restore focus to this app before pasting so the paste goes to the right place.
+    /// Optional because in rare cases there might not be a previous app.
+    private let previousApplication: NSRunningApplication?
+
     /// The table view that displays the clipboard history items.
     /// Implicitly unwrapped (!) because it's created in setupUI() and always exists after.
     private var tableView: NSTableView!
@@ -41,9 +47,12 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
     /// 3. Centers the window on screen
     /// 4. Registers to auto-close when focus is lost
     ///
-    /// - Parameter clipboardManager: The clipboard manager containing history to display
-    init(clipboardManager: ClipboardManager) {
+    /// - Parameters:
+    ///   - clipboardManager: The clipboard manager containing history to display
+    ///   - previousApplication: The application that had focus before opening this window (used to restore focus when pasting)
+    init(clipboardManager: ClipboardManager, previousApplication: NSRunningApplication? = nil) {
         self.clipboardManager = clipboardManager
+        self.previousApplication = previousApplication
 
         // Create the window with specific configuration
         let window = NSWindow(
@@ -239,10 +248,11 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
 
     /// Handles keyboard input for the window.
     ///
-    /// Supports three types of keyboard shortcuts:
+    /// Supports four types of keyboard shortcuts:
     /// - Number keys 1-9, 0: Select and paste items 1-10 (0 = item 10)
     /// - Escape: Close window without pasting
     /// - Enter/Return: Paste currently highlighted item
+    /// - Delete/Backspace: Remove the highlighted item from history
     ///
     /// This method overrides NSResponder's keyDown to intercept keys before
     /// they reach the table view.
@@ -281,6 +291,18 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
             return
         }
 
+        // Handle Delete/Backspace key to remove the selected item from history
+        // Key code 51 is the Delete key (backspace)
+        if event.keyCode == 51 {
+            let selectedRow = tableView.selectedRow
+
+            // Only delete if a row is actually selected (-1 means no selection)
+            if selectedRow >= 0 {
+                deleteItem(at: selectedRow)
+            }
+            return
+        }
+
         // Handle enter/return keys to paste selected item
         // Key code 36 = Return, 76 = Enter (on numeric keypad)
         if event.keyCode == 36 || event.keyCode == 76 {
@@ -300,69 +322,65 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
 
     // MARK: - Paste Logic
 
-    /// Pastes the clipboard item at the specified index.
+    /// Copies the clipboard item at the specified index.
     ///
-    /// This method:
-    /// 1. Copies the item to the system clipboard
-    /// 2. Closes the history window
-    /// 3. Simulates Command+V to paste into the active application
+    /// Paste Automatically is off unless the user turned it on. The default
+    /// path copies the item, returns focus to the previous app, and shows
+    /// "Copied — press ⌘V". The synthesized ⌘V runs only when that setting
+    /// is on, Accessibility permission is granted, and focus was handed back.
+    /// Otherwise the copy still succeeds and the HUD explains what to press.
     ///
-    /// The delay before simulating paste allows time for:
-    /// - The window to close
-    /// - The previous application to become active again
-    /// - Focus to return to the original text field
-    ///
-    /// - Parameter index: The index of the history item to paste
+    /// - Parameter index: The index of the history item to copy
     private func pasteItem(at index: Int) {
         // Get the item from history
         let item = clipboardManager.history[index]
 
-        // Put it on the system clipboard
+        // Put it on the system clipboard. This happens either way, so a
+        // missing Accessibility permission never loses the user's selection.
         clipboardManager.copyToClipboard(item: item)
 
         // Close this window immediately
         close()
 
-        // Wait a moment, then simulate Command+V
-        // DispatchQueue.main.asyncAfter schedules code to run later on the main thread
-        // .now() + 0.1 means "100 milliseconds from now"
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            self.simulatePaste()
+        // Hand focus back before any key event. yield + activate is the
+        // macOS 14 path; ignoringOtherApps is ignored by the system now.
+        let handedOff = AppActivation.handOff(to: previousApplication)
+
+        let autoPaste = UserDefaults.standard.bool(forKey: Preferences.pasteAutomatically)
+        if autoPaste && handedOff && AccessibilityPermission.isTrusted {
+            // Wait a moment, then simulate Command+V.
+            // .now() + 0.2 means "200 milliseconds from now", long enough
+            // for the previous app to become active again.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                self.simulatePaste()
+            }
+        } else {
+            CopyFeedbackHUD.show()
         }
     }
 
     /// Simulates a Command+V key press to paste the clipboard content.
     ///
-    /// Uses Core Graphics Event APIs to create synthetic keyboard events.
-    /// This requires Accessibility permissions to work.
-    ///
-    /// How it works:
-    /// 1. Creates a keyboard event source
-    /// 2. Creates "V key down" and "V key up" events
-    /// 3. Adds the Command modifier flag
-    /// 4. Posts the events to the system event stream
-    ///
-    /// The system processes these as if the user actually pressed Command+V.
+    /// Called only after Paste Automatically is on and Accessibility trust
+    /// was confirmed. The events are posted to the session event stream
+    /// (the stream a sandboxed app is allowed to write once the user has
+    /// granted Accessibility), not the HID stream.
     private func simulatePaste() {
-        // Create an event source representing keyboard input
-        // .hidSystemState means "simulate hardware input"
-        let source = CGEventSource(stateID: .hidSystemState)
+        // .combinedSessionState is the merged keyboard state for this login session.
+        let source = CGEventSource(stateID: .combinedSessionState)
 
-        // Create keyboard events for the V key
         // Virtual key 0x09 is the V key in the USB HID standard
         let keyVDown = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: true)
         let keyVUp = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: false)
 
-        // Add the Command modifier to both events
         // .maskCommand is the Command (⌘) key flag
         keyVDown?.flags = .maskCommand
         keyVUp?.flags = .maskCommand
 
-        // Post the events to the system
-        // .cghidEventTap sends them to the HID event stream (keyboard/mouse events)
-        // This makes them indistinguishable from real keypresses
-        keyVDown?.post(tap: .cghidEventTap)
-        keyVUp?.post(tap: .cghidEventTap)
+        // .cgSessionEventTap delivers the events to the focused app.
+        // .cghidEventTap is the hardware stream and is blocked by the sandbox.
+        keyVDown?.post(tap: .cgSessionEventTap)
+        keyVUp?.post(tap: .cgSessionEventTap)
     }
 
     // MARK: - NSTableViewDataSource
@@ -420,7 +438,9 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
         let contentLabel = NSTextField(wrappingLabelWithString: item.content)
 
         // Position next to the number, with some padding
-        contentLabel.frame = NSRect(x: 50, y: 5, width: tableView.bounds.width - 60, height: 50)
+        // Width leaves room for the number label on the left AND the trash
+        // button on the right edge
+        contentLabel.frame = NSRect(x: 50, y: 5, width: tableView.bounds.width - 95, height: 50)
 
         contentLabel.font = NSFont.systemFont(ofSize: 12)
 
@@ -432,7 +452,69 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
 
         cellView.addSubview(contentLabel)
 
+        // Create the trash button (deletes this single item from history)
+        // NSButton(image:target:action:) creates an icon-only button
+        let deleteButton = NSButton(
+            image: NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete item")!,
+            target: self,
+            action: #selector(deleteButtonClicked(_:))
+        )
+
+        // Position at the right edge of the row, vertically centered
+        deleteButton.frame = NSRect(x: tableView.bounds.width - 38, y: 18, width: 28, height: 24)
+
+        // Borderless so only the trash icon shows (no button bezel)
+        deleteButton.isBordered = false
+
+        // Store the row index in the button's tag so the click handler
+        // knows WHICH item to delete. Tags are integers attached to views.
+        deleteButton.tag = row
+
+        cellView.addSubview(deleteButton)
+
         return cellView
+    }
+
+    // MARK: - Item Deletion
+
+    /// Called when the user clicks a row's trash button.
+    ///
+    /// Deletes that single item from history and refreshes the table so the
+    /// remaining items renumber correctly (1-9, 0).
+    ///
+    /// Note: clicking the button does NOT trigger the row's double-click
+    /// paste action - NSButton consumes the click itself.
+    ///
+    /// - Parameter sender: The clicked button; its tag holds the row index
+    @objc private func deleteButtonClicked(_ sender: NSButton) {
+        deleteItem(at: sender.tag)
+    }
+
+    /// Deletes the history item at the given row and refreshes the table.
+    ///
+    /// Shared by the trash buttons and the Delete key shortcut.
+    ///
+    /// - Parameter row: The index of the item to delete
+    private func deleteItem(at row: Int) {
+        // Validate the row against the current history
+        guard row >= 0 && row < clipboardManager.history.count else { return }
+
+        // Remove from history (this also persists the change to disk)
+        clipboardManager.deleteItem(at: row)
+
+        // Rebuild the table: rows shift up and number labels renumber.
+        // reloadData() re-queries numberOfRows and rebuilds visible cells,
+        // which also reassigns correct row indices to the trash button tags.
+        tableView.reloadData()
+
+        // Keep a sensible selection so Delete can be pressed repeatedly:
+        // select the row that took the deleted row's place, or the new
+        // last row if we deleted the final item
+        let itemCount = clipboardManager.history.count
+        if itemCount > 0 {
+            let rowToSelect = min(row, itemCount - 1)
+            tableView.selectRowIndexes(IndexSet(integer: rowToSelect), byExtendingSelection: false)
+        }
     }
 
     /// Determines whether a row can be selected.

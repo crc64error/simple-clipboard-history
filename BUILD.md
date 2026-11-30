@@ -6,10 +6,12 @@ This guide walks you through building the app from source, from opening the proj
 
 Before you begin, ensure you have:
 
-- **macOS 13.0 (Ventura) or later**
-- **Xcode 14.0 or later** (download from the Mac App Store)
-- **An Apple Developer account** (free tier works fine)
-  - You'll need this for code signing
+- **macOS 15.5 or later** to run the app (that is the deployment target)
+- **Xcode 16.4 or later** (download from the Mac App Store)
+- **An Apple Developer account**
+  - Code signing needs a development certificate
+  - Mac App Store upload needs a paid Apple Developer Program membership
+  - This project is set to team `UURCK7YHDX` and bundle ID `com.xxaix.Simple-Clipboard-History`
   - Sign up at [developer.apple.com](https://developer.apple.com)
 
 ## Step-by-Step Build Instructions
@@ -18,7 +20,7 @@ Before you begin, ensure you have:
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/simple-clipboard-history.git
+git clone https://github.com/crc64error/simple-clipboard-history.git
 
 # Navigate to the project directory
 cd simple-clipboard-history
@@ -129,31 +131,58 @@ The app will launch with the debugger attached. You can see console output in Xc
 
 2. Double-click the app to run it
 
-### 6. Grant Permissions
+### 6. First launch
 
-On first launch, the app needs Accessibility permissions to function properly.
+The app is sandboxed and does not show a Dock icon. On first launch a welcome window points at the menu bar icon and explains the clipboard prompt.
 
-1. **You'll see an error or the auto-paste won't work**
+1. **Welcome window**
+   - Read it, then click Continue
+   - Clipboard monitoring starts after that window closes
 
-2. **Open System Settings**
-   - Apple menu → System Settings
-   - Or: Command+Space, type "System Settings"
+2. **Clipboard access**
+   - macOS 15.4 and later shows a prompt the first time the app reads the clipboard
+   - Choose **Always Allow**
+   - If you choose Deny, the menu shows "Clipboard access is off — open Settings"
+   - The pane is System Settings → Privacy & Security → Paste from Other Apps
 
-3. **Navigate to Accessibility**
-   - Click "Privacy & Security" in the sidebar
-   - Click "Accessibility"
+3. **Accessibility is optional**
+   - History, the hotkey, and copying an item work without it
+   - Turn on **Paste Automatically** in the menu only if you want the app to send ⌘V
+   - That asks for Accessibility. If it is not granted, choosing an item still copies it and shows "Copied — press ⌘V"
 
-4. **Grant Permission**
-   - Click the lock icon and authenticate
-   - Find "Simple Clipboard History" in the list
-   - Toggle it ON
-   - If you don't see it, click the "+" button and add it
+### 7. What the sandbox changes
 
-5. **Restart the App**
-   - Quit and relaunch
-   - The app should now work fully
+App Sandbox is on (`com.apple.security.app-sandbox`). There is no Apple Events entitlement and no network entitlement.
 
-### 7. Install to Applications Folder
+- The global hotkey uses Carbon `RegisterEventHotKey` and does not need Accessibility
+- Clipboard polling uses `NSPasteboard` and works in the sandbox, subject to the privacy prompt above
+- Launch at Login uses `SMAppService` and stays off until the menu item is enabled
+- Touch ID / password uses LocalAuthentication
+- The encryption key is a data-protection Keychain item (`kSecUseDataProtectionKeychain`, after first unlock, this device only)
+- The history file is in the app container: `~/Library/Containers/com.xxaix.Simple-Clipboard-History/Data/Library/Application Support/Simple Clipboard History/history.enc`
+- History saved by an older unsandboxed build is not migrated
+
+### 8. Version and privacy metadata
+
+The app target is version **1.0.0** (build **1**).
+
+- Category: `public.app-category.productivity`
+- Copyright: Copyright © 2026 Interstellar Observatory, LLC
+- `LSUIElement` is YES, so the Dock icon does not flash at launch
+- `ITSAppUsesNonExemptEncryption` is NO. The only cryptography is Apple's CryptoKit AES-GCM and the Keychain, used to encrypt clipboard history that stays on this Mac. There is no custom crypto, no third-party crypto library, and no network transfer. That is exempt encryption under Apple's export-compliance rules for OS-provided encryption of local data
+- `PrivacyInfo.xcprivacy` declares no tracking and no collected data. The only required-reason API the app calls is UserDefaults (`CA92.1`). It does not read file timestamps, disk space, or boot time
+
+### 9. Archive for the Mac App Store
+
+1. In Xcode, select the Simple Clipboard History scheme and a generic Mac destination (`Any Mac`)
+2. Product → Archive
+3. Distribute App → App Store Connect → Upload
+4. The paid team `UURCK7YHDX` must own the bundle ID
+5. In App Store Connect, set the category to Productivity, answer App Privacy as **Data Not Collected**, and point at a privacy policy URL and a support URL (those pages are not in this repo)
+
+Test a sandboxed Release build on a clean user account before you upload. The checklist is at the end of this file.
+
+### 10. Install a local build to Applications
 
 #### Option A: Manual Copy
 
@@ -222,13 +251,14 @@ This is harmless and has been fixed in the code. If you see it:
 
 **Solution**:
 - Check Console.app for crash logs
-- Ensure you granted Accessibility permissions
+- The welcome window should appear on a first launch. Accessibility is not required for basic use
 - Try a clean build: `Product` → `Clean Build Folder`
 
 #### Hotkey doesn't work
 
 **Solution**:
-- Grant Accessibility permissions (see step 6)
+- The hotkey does not need Accessibility. Check that another app is not using Shift-Command-V
+- Paste Automatically needs Accessibility. Copying an item does not
 - Check if another app is using Shift+Command+V
 - Restart the app after granting permissions
 
@@ -245,7 +275,9 @@ Or rebuild with proper code signing.
 
 ## Advanced: Creating a Distributable Build
 
-For sharing with others, you'll need to notarize the app with Apple.
+The sections above are the Mac App Store path. This section is the separate Developer ID path, for a notarized download outside the store. The app stays sandboxed either way. Paste Automatically stays optional and off by default.
+
+For sharing a Developer ID build, notarize the app with Apple.
 
 ### 1. Create an App-Specific Password
 
@@ -345,8 +377,22 @@ Detailed instructions will be added when this becomes available.
 
 ## Questions?
 
-- Open an [issue on GitHub](https://github.com/yourusername/simple-clipboard-history/issues)
-- Check existing [discussions](https://github.com/yourusername/simple-clipboard-history/discussions)
+- Open an [issue on GitHub](https://github.com/crc64error/simple-clipboard-history/issues)
+- Check existing [discussions](https://github.com/crc64error/simple-clipboard-history/discussions)
+
+## Manual test: sandboxed Release build on a clean user account
+
+This environment does not have Xcode, so these steps were not run here. On a Mac, archive or build Release with App Sandbox still enabled, install that build for a user who has never run the app, and check:
+
+1. No Dock icon appears, including during launch. The welcome window is visible and names the menu bar icon.
+2. After Continue, macOS shows the clipboard prompt. Always Allow lets new copies show up in history. Always Deny shows "Clipboard access is off — open Settings" in the menu, and that item opens Paste from Other Apps.
+3. Shift-Command-V opens history without an Accessibility prompt. Choosing an item copies it, returns to the previous app, and shows "Copied — press ⌘V". ⌘V pastes that text.
+4. Paste Automatically is unchecked. Turning it on requests Accessibility. If you deny it, choosing an item still copies and shows the same note.
+5. Quit and relaunch. The same history is there. The file is `history.enc` inside the app container, and it is not plaintext. The Keychain item service is `com.xxaix.Simple-Clipboard-History`.
+6. A copy from a password manager that sets `org.nspasteboard.ConcealedType`, `TransientType`, or `AutoGeneratedType` does not appear in history.
+7. Clear on Screen Lock does nothing when the display sleeps and the session stays unlocked. Control-Command-Q clears history when the item is checked, and it requires authentication again on the next Show History when authentication is enabled.
+8. Launch at Login stays off until checked, then the app starts at the next login.
+9. About and Help open from the menu. Help does not open a website.
 
 ---
 

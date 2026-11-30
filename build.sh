@@ -70,10 +70,12 @@ if [[ $REPLY =~ ^[Yy]$ ]]; then
 
     echo -e "${GREEN}✓ Installed to /Applications/${PROJECT_NAME}.app${NC}"
     echo ""
-    echo -e "${YELLOW}Important:${NC} On first launch, you'll need to:"
-    echo "1. Right-click the app and select 'Open' (to bypass Gatekeeper)"
-    echo "2. Grant Accessibility permissions in System Settings"
-    echo "   → Privacy & Security → Accessibility"
+    echo -e "${YELLOW}Important:${NC} On first launch:"
+    echo "1. Right-click the app and select 'Open' (to bypass Gatekeeper) if macOS asks"
+    echo "2. Read the welcome window. It points at the menu bar icon."
+    echo "3. When macOS asks to read the clipboard, choose Always Allow"
+    echo "   (System Settings → Privacy & Security → Paste from Other Apps)"
+    echo "4. Accessibility is only needed if you turn on Paste Automatically"
     echo ""
 
     # Ask if user wants to launch the app

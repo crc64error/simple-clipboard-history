@@ -15,6 +15,18 @@
                                 <modifierMask key="keyEquivalentModifierMask"/>
                                 <menu key="submenu" title="Simple Clipboard History" systemMenu="apple" id="uQy-DD-JDr">
                                     <items>
+                                        <menuItem title="About Simple Clipboard History" id="Abt-01-mnu">
+                                            <modifierMask key="keyEquivalentModifierMask"/>
+                                            <connections>
+                                                <action selector="showAbout:" target="Voe-Tx-rLC" id="Abt-02-act"/>
+                                            </connections>
+                                        </menuItem>
+                                        <menuItem title="Help" keyEquivalent="?" id="Hlp-01-mnu">
+                                            <connections>
+                                                <action selector="showHelp:" target="Voe-Tx-rLC" id="Hlp-02-act"/>
+                                            </connections>
+                                        </menuItem>
+                                        <menuItem isSeparatorItem="YES" id="Sep-01-mnu"/>
                                         <menuItem title="Quit Simple Clipboard History" keyEquivalent="q" id="4sb-4s-VLi">
                                             <connections>
                                                 <action selector="terminate:" target="hnw-xV-0zn" id="Te7-pn-YzF"/>
