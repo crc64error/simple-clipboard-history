@@ -10,7 +10,8 @@ import Cocoa
 /// - Keyboard shortcuts for quick selection (press 1-9 or 0)
 /// - Mouse interaction (double-click to paste)
 /// - Automatic window centering and dismissal
-/// - Simulating Command+V to paste the selected item
+/// - Copying the selected item, then either telling the user to press ⌘V
+///   or (only if Paste Automatically is on) simulating Command+V
 ///
 /// Design Pattern: NSWindowController
 /// - Manages a single window and its content
@@ -321,77 +322,65 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
 
     // MARK: - Paste Logic
 
-    /// Pastes the clipboard item at the specified index.
+    /// Copies the clipboard item at the specified index.
     ///
-    /// This method:
-    /// 1. Copies the item to the system clipboard
-    /// 2. Closes the history window
-    /// 3. Restores focus to the previous application
-    /// 4. Simulates Command+V to paste into the active application
+    /// Paste Automatically is off unless the user turned it on. The default
+    /// path copies the item, returns focus to the previous app, and shows
+    /// "Copied — press ⌘V". The synthesized ⌘V runs only when that setting
+    /// is on, Accessibility permission is granted, and focus was handed back.
+    /// Otherwise the copy still succeeds and the HUD explains what to press.
     ///
-    /// The delay before simulating paste allows time for:
-    /// - The window to close
-    /// - The previous application to become active again
-    /// - Focus to return to the original text field
-    ///
-    /// - Parameter index: The index of the history item to paste
+    /// - Parameter index: The index of the history item to copy
     private func pasteItem(at index: Int) {
         // Get the item from history
         let item = clipboardManager.history[index]
 
-        // Put it on the system clipboard
+        // Put it on the system clipboard. This happens either way, so a
+        // missing Accessibility permission never loses the user's selection.
         clipboardManager.copyToClipboard(item: item)
 
         // Close this window immediately
         close()
 
-        // Restore focus to the previous application (the one that was active before we opened)
-        // This is critical - without this, the paste will go nowhere or to the wrong app
-        if let previousApp = previousApplication {
-            previousApp.activate(options: [.activateIgnoringOtherApps])
-        }
+        // Hand focus back before any key event. yield + activate is the
+        // macOS 14 path; ignoringOtherApps is ignored by the system now.
+        let handedOff = AppActivation.handOff(to: previousApplication)
 
-        // Wait a moment, then simulate Command+V
-        // DispatchQueue.main.asyncAfter schedules code to run later on the main thread
-        // .now() + 0.2 means "200 milliseconds from now"
-        // We increased the delay from 0.1 to 0.2 to give the previous app more time to activate
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            self.simulatePaste()
+        let autoPaste = UserDefaults.standard.bool(forKey: Preferences.pasteAutomatically)
+        if autoPaste && handedOff && AccessibilityPermission.isTrusted {
+            // Wait a moment, then simulate Command+V.
+            // .now() + 0.2 means "200 milliseconds from now", long enough
+            // for the previous app to become active again.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                self.simulatePaste()
+            }
+        } else {
+            CopyFeedbackHUD.show()
         }
     }
 
     /// Simulates a Command+V key press to paste the clipboard content.
     ///
-    /// Uses Core Graphics Event APIs to create synthetic keyboard events.
-    /// This requires Accessibility permissions to work.
-    ///
-    /// How it works:
-    /// 1. Creates a keyboard event source
-    /// 2. Creates "V key down" and "V key up" events
-    /// 3. Adds the Command modifier flag
-    /// 4. Posts the events to the system event stream
-    ///
-    /// The system processes these as if the user actually pressed Command+V.
+    /// Called only after Paste Automatically is on and Accessibility trust
+    /// was confirmed. The events are posted to the session event stream
+    /// (the stream a sandboxed app is allowed to write once the user has
+    /// granted Accessibility), not the HID stream.
     private func simulatePaste() {
-        // Create an event source representing keyboard input
-        // .hidSystemState means "simulate hardware input"
-        let source = CGEventSource(stateID: .hidSystemState)
+        // .combinedSessionState is the merged keyboard state for this login session.
+        let source = CGEventSource(stateID: .combinedSessionState)
 
-        // Create keyboard events for the V key
         // Virtual key 0x09 is the V key in the USB HID standard
         let keyVDown = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: true)
         let keyVUp = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: false)
 
-        // Add the Command modifier to both events
         // .maskCommand is the Command (⌘) key flag
         keyVDown?.flags = .maskCommand
         keyVUp?.flags = .maskCommand
 
-        // Post the events to the system
-        // .cghidEventTap sends them to the HID event stream (keyboard/mouse events)
-        // This makes them indistinguishable from real keypresses
-        keyVDown?.post(tap: .cghidEventTap)
-        keyVUp?.post(tap: .cghidEventTap)
+        // .cgSessionEventTap delivers the events to the focused app.
+        // .cghidEventTap is the hardware stream and is blocked by the sandbox.
+        keyVDown?.post(tap: .cgSessionEventTap)
+        keyVUp?.post(tap: .cgSessionEventTap)
     }
 
     // MARK: - NSTableViewDataSource

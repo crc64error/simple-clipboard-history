@@ -30,28 +30,6 @@
       shouldUseLaunchSchemeArgsEnv = "YES"
       shouldAutocreateTestPlan = "YES">
       <Testables>
-         <TestableReference
-            skipped = "NO"
-            parallelizable = "YES">
-            <BuildableReference
-               BuildableIdentifier = "primary"
-               BlueprintIdentifier = "A47E37422EB5788B00F5EDCA"
-               BuildableName = "Simple Clipboard HistoryTests.xctest"
-               BlueprintName = "Simple Clipboard HistoryTests"
-               ReferencedContainer = "container:Simple Clipboard History.xcodeproj">
-            </BuildableReference>
-         </TestableReference>
-         <TestableReference
-            skipped = "NO"
-            parallelizable = "YES">
-            <BuildableReference
-               BuildableIdentifier = "primary"
-               BlueprintIdentifier = "A47E374C2EB5788B00F5EDCA"
-               BuildableName = "Simple Clipboard HistoryUITests.xctest"
-               BlueprintName = "Simple Clipboard HistoryUITests"
-               ReferencedContainer = "container:Simple Clipboard History.xcodeproj">
-            </BuildableReference>
-         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

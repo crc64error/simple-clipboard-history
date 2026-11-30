@@ -4,6 +4,8 @@ import Foundation
 import CryptoKit
 // Import Security for Keychain access (where we store the encryption key)
 import Security
+// Import os for logging Keychain failures without ever logging clipboard text
+import os
 
 // MARK: - HistoryStore
 
@@ -13,17 +15,27 @@ import Security
 /// Security Design:
 /// - History is serialized to JSON, then encrypted with AES-GCM (256-bit key)
 ///   before ever touching the disk. The plaintext is never written out.
-/// - The encryption key is generated once and stored in the user's login
-///   Keychain. The Keychain is encrypted by macOS and unlocked by the user's
-///   login password, so the key (and therefore the history) is only readable
-///   when the user is logged in.
-/// - The encrypted file lives in ~/Library/Application Support/Simple Clipboard History/
+/// - The encryption key is generated once and stored in the data-protection
+///   Keychain (the same kind of item iOS uses). The key is marked
+///   "this device only" and is readable after the first unlock. A Mac App
+///   Store build is re-signed by Apple, so a legacy login-keychain item
+///   whose access list is tied to a development signature can stop opening.
+///   The data-protection Keychain does not use that signature ACL.
+/// - The encrypted file lives in Application Support. Inside the App Sandbox
+///   that directory is the container path:
+///   ~/Library/Containers/com.xxaix.Simple-Clipboard-History/Data/Library/Application Support/Simple Clipboard History/history.enc
+///   FileManager returns that path automatically. History written by an
+///   older unsandboxed build is not migrated; a sandboxed install starts fresh.
 ///
 /// Why encrypt at all?
 /// Clipboard history often contains sensitive data (passwords, 2FA codes,
 /// personal info). A plaintext file on disk could be read by any process or
 /// person with access to the drive. Encrypting at rest means the file is
 /// useless without the key in the user's Keychain.
+///
+/// Export compliance: this uses only Apple's CryptoKit and Keychain, and only
+/// to protect data that stays on this Mac. That is exempt encryption, which
+/// is why the app sets ITSAppUsesNonExemptEncryption to NO.
 final class HistoryStore {
 
     // MARK: - Properties
@@ -33,12 +45,19 @@ final class HistoryStore {
     private let keychainService = "com.xxaix.Simple-Clipboard-History"
     private let keychainAccount = "history-encryption-key"
 
+    /// Logs OSStatus codes only. Never pass clipboard contents or key bytes here.
+    private let logger = Logger(subsystem: "com.xxaix.Simple-Clipboard-History", category: "HistoryStore")
+
     /// The location of the encrypted history file on disk.
     ///
     /// Computed property because the Application Support path is resolved
     /// at runtime. Creates the app's subdirectory if it doesn't exist yet.
+    /// Under the App Sandbox this is inside the app container, which is the
+    /// only Application Support directory the sandbox allows without an
+    /// extra entitlement.
     private var fileURL: URL? {
-        // Find the user's Application Support directory (~/Library/Application Support)
+        // Find the user's Application Support directory.
+        // Sandboxed: .../Containers/<bundle id>/Data/Library/Application Support
         guard let appSupport = FileManager.default.urls(
             for: .applicationSupportDirectory,
             in: .userDomainMask
@@ -59,12 +78,17 @@ final class HistoryStore {
     /// Encrypts and saves the clipboard history to disk.
     ///
     /// Called whenever history changes (new item copied, item deleted, history
-    /// cleared). Failures are silent by design: persistence is a convenience
-    /// feature, and the in-memory history keeps working even if saving fails.
+    /// cleared). Failures are logged and otherwise ignored: persistence is a
+    /// convenience feature, and the in-memory history keeps working even if
+    /// saving fails. The log line never includes the clipboard text.
     ///
     /// - Parameter items: The current clipboard history to persist
     func save(_ items: [ClipboardManager.ClipboardItem]) {
-        guard let url = fileURL, let key = encryptionKey() else { return }
+        guard let url = fileURL else {
+            logger.error("Application Support directory is unavailable; history was not saved")
+            return
+        }
+        guard let key = encryptionKey() else { return }
 
         do {
             // Step 1: Serialize the history array to JSON data
@@ -77,11 +101,13 @@ final class HistoryStore {
 
             // Step 3: Write the combined ciphertext (nonce + encrypted data + auth tag)
             // .atomic writes to a temp file first, then renames - prevents a
-            // half-written file if the app crashes mid-save
+            // half-written file if the app crashes mid-save.
+            // An atomic rename does not read file timestamps, so it is not a
+            // required-reason API.
             guard let combined = sealedBox.combined else { return }
             try combined.write(to: url, options: .atomic)
         } catch {
-            // Persistence is best-effort; the in-memory history is unaffected
+            logger.error("Failed to save encrypted history: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -94,6 +120,7 @@ final class HistoryStore {
     func load() -> [ClipboardManager.ClipboardItem] {
         guard let url = fileURL,
               let key = encryptionKey(),
+              FileManager.default.fileExists(atPath: url.path),
               let combined = try? Data(contentsOf: url) else { return [] }
 
         do {
@@ -103,6 +130,7 @@ final class HistoryStore {
             return try JSONDecoder().decode([ClipboardManager.ClipboardItem].self, from: json)
         } catch {
             // Corrupted file or key mismatch - start with empty history rather than crash
+            logger.error("Failed to decrypt history; starting empty")
             return []
         }
     }
@@ -120,48 +148,96 @@ final class HistoryStore {
 
     /// Retrieves the encryption key from the Keychain, creating it on first use.
     ///
-    /// The key lives in the user's login Keychain, which macOS encrypts with
-    /// the user's login password. This means:
+    /// The key lives in the data-protection Keychain. That means:
     /// - The key survives app restarts and system reboots
-    /// - The key is only accessible while the user is logged in
+    /// - The key is readable after the first unlock of this Mac
+    /// - The key does not migrate to another Mac through a backup
     /// - Other users on the same Mac cannot read it
+    ///
+    /// A failed read (other than "not found") does not create a second key.
+    /// Creating one we cannot store, or replacing a key we failed to read,
+    /// would make the existing history file undecryptable.
     ///
     /// - Returns: The 256-bit AES key, or nil if Keychain access fails
     private func encryptionKey() -> SymmetricKey? {
-        // First, try to find an existing key in the Keychain
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,  // Standard secret storage type
-            kSecAttrService as String: keychainService,      // Our app's identifier
-            kSecAttrAccount as String: keychainAccount,      // This specific key's name
-            kSecReturnData as String: true,                  // We want the actual key bytes back
-            kSecMatchLimit as String: kSecMatchLimitOne      // Only need one result
+        switch lookupKey() {
+        case .found(let key):
+            return key
+        case .notFound:
+            return createAndStoreKey()
+        case .failed(let status):
+            logger.error("Keychain read failed (\(status)); history will not be saved until the next successful read")
+            return nil
+        }
+    }
+
+    /// Result of looking up the existing key. Kept separate from creation so a
+    /// transient Keychain error cannot mint a new key over the real one.
+    private enum KeyLookup {
+        case found(SymmetricKey)
+        case notFound
+        case failed(OSStatus)
+    }
+
+    /// Shared query fields. Every read and write sets
+    /// `kSecUseDataProtectionKeychain`, or the two calls look in different
+    /// keychains and the key we just stored is invisible on the next launch.
+    private func baseQuery() -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount,
+            kSecUseDataProtectionKeychain as String: true
         ]
+    }
+
+    /// Reads the key bytes. Does not create an item.
+    private func lookupKey() -> KeyLookup {
+        var query = baseQuery()
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
 
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
 
-        // If we found an existing key, use it
-        if status == errSecSuccess, let keyData = result as? Data {
-            return SymmetricKey(data: keyData)
+        switch status {
+        case errSecSuccess:
+            guard let keyData = result as? Data, !keyData.isEmpty else {
+                return .failed(status)
+            }
+            return .found(SymmetricKey(data: keyData))
+        case errSecItemNotFound:
+            return .notFound
+        default:
+            return .failed(status)
         }
+    }
 
-        // No existing key - generate a new random 256-bit key
+    /// Generates a 256-bit key and stores it. On a duplicate-item race
+    /// (the read missed an item that exists), reads that item instead of
+    /// returning nil and silently skipping every save.
+    private func createAndStoreKey() -> SymmetricKey? {
         let newKey = SymmetricKey(size: .bits256)
-
-        // Extract the raw bytes so we can store them in the Keychain
         let keyData = newKey.withUnsafeBytes { Data($0) }
 
-        // Store the new key in the Keychain for future launches
-        let addQuery: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: keychainService,
-            kSecAttrAccount as String: keychainAccount,
-            kSecValueData as String: keyData
-        ]
-        let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+        var addQuery = baseQuery()
+        addQuery[kSecValueData as String] = keyData
+        // After first unlock: a login item can read the key once the user
+        // has unlocked the Mac. This-device-only: the key is not copied to
+        // a different Mac by an encrypted backup.
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 
-        // Only return the key if we successfully stored it
-        // (otherwise we'd encrypt with a key we can never recover)
-        return addStatus == errSecSuccess ? newKey : nil
+        let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+        if addStatus == errSecSuccess {
+            return newKey
+        }
+
+        if addStatus == errSecDuplicateItem, case .found(let existing) = lookupKey() {
+            logger.notice("Keychain already had an encryption key; using the stored one")
+            return existing
+        }
+
+        logger.error("Keychain add failed (\(addStatus)); history will not be saved this launch")
+        return nil
     }
 }

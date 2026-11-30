@@ -17,7 +17,7 @@ import ServiceManagement
 /// The @main attribute marks this as the entry point for the application.
 /// NSApplicationDelegate is a protocol that receives notifications about the app's lifecycle.
 @main
-class AppDelegate: NSObject, NSApplicationDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - Properties
 
@@ -43,6 +43,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// See AuthManager for how the timeout-based re-authentication works.
     let authManager = AuthManager()
 
+    /// First-launch window. Kept until the user dismisses it so the
+    /// controller (and its window) are not released early.
+    var welcomeController: WelcomeWindowController?
+
+    /// Help window. Reused so Help doesn't stack a new window each time.
+    var helpController: HelpWindowController?
+
+    /// The pasteboard-access row is hidden until macOS says reads are denied.
+    private let clipboardAccessItemIdentifier = NSUserInterfaceItemIdentifier("clipboardAccessStatus")
+    private let clipboardAccessSeparatorIdentifier = NSUserInterfaceItemIdentifier("clipboardAccessSeparator")
+
     // MARK: - Application Lifecycle
 
     /// Called when the application finishes launching and is ready to run.
@@ -59,6 +70,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // - No dock icon (the app only appears in the menu bar)
         // - Can't be brought to front via Cmd+Tab
         // - Perfect for background utilities like clipboard managers
+        // LSUIElement is also set in Info.plist so the Dock icon does not
+        // flash before this line runs.
         NSApp.setActivationPolicy(.accessory)
 
         // Create a status bar item (the icon in the menu bar)
@@ -76,6 +89,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Create the menu that appears when clicking the status bar icon
         let menu = NSMenu()
+        menu.delegate = self
+
+        // Shown only when System Settings is set to always deny clipboard reads.
+        // Hidden by default so a normal menu doesn't lead with an error.
+        let accessItem = NSMenuItem(
+            title: "Clipboard access is off — open Settings",
+            action: #selector(openPasteboardSettings),
+            keyEquivalent: ""
+        )
+        accessItem.identifier = clipboardAccessItemIdentifier
+        accessItem.toolTip = "macOS is blocking clipboard reads. Choose Always Allow for Simple Clipboard History."
+        accessItem.isHidden = true
+        menu.addItem(accessItem)
+
+        let accessSeparator = NSMenuItem.separator()
+        accessSeparator.identifier = clipboardAccessSeparatorIdentifier
+        accessSeparator.isHidden = true
+        menu.addItem(accessSeparator)
 
         // Add menu items:
         // - #selector() converts a Swift method name to an Objective-C selector
@@ -137,6 +168,29 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             keyEquivalent: ""
         ))
 
+        // Off by default. Basic history never needs Accessibility; only this
+        // opt-in setting synthesizes ⌘V.
+        menu.addItem(NSMenuItem(
+            title: "Paste Automatically",
+            action: #selector(togglePasteAutomatically),
+            keyEquivalent: ""
+        ))
+
+        menu.addItem(NSMenuItem.separator())
+
+        // About and Help live in the status menu because a menu-bar app
+        // (LSUIElement) does not show the Dock or the usual app menu.
+        menu.addItem(NSMenuItem(
+            title: "About Simple Clipboard History",
+            action: #selector(showAbout(_:)),
+            keyEquivalent: ""
+        ))
+        menu.addItem(NSMenuItem(
+            title: "Help",
+            action: #selector(showHelp(_:)),
+            keyEquivalent: ""
+        ))
+
         menu.addItem(NSMenuItem.separator())
 
         // Quit menu item - uses system's terminate method
@@ -159,10 +213,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Set the initial checkmark in the "Require Authentication" submenu
         updateAuthTimeoutMenuItems()
 
-        // Create and start the clipboard monitor
-        // This will begin polling the system clipboard for changes
+        // Paste Automatically is off until the user turns it on.
+        updatePasteAutomaticallyMenuItem()
+
+        // Create the clipboard monitor and restore saved history.
+        // Polling starts below, after the welcome window on a first launch,
+        // so the pasteboard privacy alert is not the first thing on screen.
         clipboardManager = ClipboardManager()
-        clipboardManager.startMonitoring()
 
         // Register the global hotkey (Shift+Command+V)
         // The closure (code in { }) is what happens when the hotkey is pressed
@@ -173,14 +230,31 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.showHistory()
         }
 
-        // Register for screen lock notifications (for security feature)
-        // This allows us to clear history when the Mac is locked
-        NSWorkspace.shared.notificationCenter.addObserver(
+        // Screen lock, not display sleep. screensDidSleepNotification fires
+        // when the display turns off, including when the Mac is still unlocked.
+        // com.apple.screenIsLocked is the distributed notification posted for
+        // a real lock (Control-Command-Q, or sleep that actually locks).
+        DistributedNotificationCenter.default().addObserver(
             self,
             selector: #selector(screenDidLock),
-            name: NSWorkspace.screensDidSleepNotification,
-            object: nil
+            name: Notification.Name("com.apple.screenIsLocked"),
+            object: nil,
+            suspensionBehavior: .deliverImmediately
         )
+
+        // Restore history now, but don't read the live pasteboard until the
+        // welcome window has explained the privacy alert. A later launch
+        // starts monitoring immediately.
+        clipboardManager.onAccessDeniedChange = { [weak self] _ in
+            self?.updateClipboardAccessMenuItem()
+        }
+        updateClipboardAccessMenuItem()
+
+        if WelcomeWindowController.shouldShow {
+            showWelcome()
+        } else {
+            clipboardManager.startMonitoring()
+        }
     }
 
     // MARK: - Menu Actions
@@ -233,6 +307,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             previousApplication: previousApp
         )
 
+        // Ask to become the active app before making the window key, so number
+        // keys reach the list. On macOS 14 and later this is a request, and
+        // the frontmost app is named as the source of that request.
+        AppActivation.activateOurApp(from: previousApp)
+
         // Show the window (makes it visible)
         // showWindow is a method on NSWindowController that shows its managed window
         historyWindow?.showWindow(nil)
@@ -241,10 +320,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Note: makeKeyAndOrderFront is a method on NSWindow, not NSWindowController
         // So we access it through the window property
         historyWindow?.window?.makeKeyAndOrderFront(nil)
-
-        // Activate our app, bringing it to the foreground
-        // ignoringOtherApps: true means we steal focus even if another app is active
-        NSApp.activate(ignoringOtherApps: true)
     }
 
     /// Sets the authentication timeout from a "Require Authentication" menu selection.
@@ -344,17 +419,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Toggles the "Clear on Screen Lock" security setting.
     ///
-    /// When enabled, clipboard history is automatically cleared whenever
-    /// the Mac is locked or goes to sleep. This prevents sensitive data
-    /// from being accessible if someone else accesses your Mac.
+    /// When enabled, clipboard history is automatically cleared when the
+    /// screen locks. Display sleep alone does not clear it: the Mac may
+    /// still be unlocked. This prevents sensitive data from being accessible
+    /// if someone else unlocks the Mac later.
     ///
     /// The preference is saved using UserDefaults so it persists across app launches.
     @objc func toggleClearOnLock() {
         // Get current setting (default is false if never set)
-        let currentSetting = UserDefaults.standard.bool(forKey: "clearOnScreenLock")
+        let currentSetting = UserDefaults.standard.bool(forKey: Preferences.clearOnScreenLock)
 
         // Toggle it
-        UserDefaults.standard.set(!currentSetting, forKey: "clearOnScreenLock")
+        UserDefaults.standard.set(!currentSetting, forKey: Preferences.clearOnScreenLock)
 
         // Update the menu item checkmark
         updateClearOnLockMenuItem()
@@ -366,7 +442,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// to ensure the menu item reflects the saved preference.
     func updateClearOnLockMenuItem() {
         // Get the saved preference (defaults to false)
-        let isEnabled = UserDefaults.standard.bool(forKey: "clearOnScreenLock")
+        let isEnabled = UserDefaults.standard.bool(forKey: Preferences.clearOnScreenLock)
 
         // Find the menu item and update its checkmark
         if let menu = statusItem?.menu,
@@ -375,20 +451,28 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Called when the screen locks or Mac goes to sleep.
+    /// Called when the screen actually locks.
     ///
-    /// This notification fires when:
-    /// - User explicitly locks the screen (Control+Command+Q)
-    /// - Mac goes to sleep (lid closes, sleep timer, etc.)
-    /// - Screen saver with password protection activates
+    /// The notification is `com.apple.screenIsLocked`. It fires when:
+    /// - The user locks the screen (Control-Command-Q)
+    /// - The lock screen comes up after sleep or the screen saver
     ///
-    /// If the "Clear on Screen Lock" preference is enabled, we clear all
-    /// clipboard history for security.
+    /// It does not fire for display sleep while the session stays unlocked.
+    /// Clearing on that notification was wrong: closing the lid or letting
+    /// the display sleep wiped history even though nobody had locked the Mac.
+    ///
+    /// Re-authentication is separate from clearing. The grace period is
+    /// dropped on every lock, even when "Clear on Screen Lock" is off, so
+    /// unlocking the Mac does not leave history open. The history window is
+    /// closed so its contents are not left up over the lock screen.
     @objc func screenDidLock() {
-        // Check if the user has enabled the "clear on lock" feature
-        let shouldClear = UserDefaults.standard.bool(forKey: "clearOnScreenLock")
+        historyWindow?.close()
+        historyWindow = nil
 
-        // If enabled, clear the history
+        // Check if the user has enabled the "clear on lock" feature
+        let shouldClear = UserDefaults.standard.bool(forKey: Preferences.clearOnScreenLock)
+
+        // If enabled, clear the history (memory and the encrypted file)
         if shouldClear {
             clipboardManager.clearHistory()
         }
@@ -396,6 +480,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Always require re-authentication after the screen locks (if the
         // "Require Authentication" feature is enabled). Someone unlocking
         // the Mac later shouldn't inherit an old authentication grace period.
+        // This is not tied to display sleep.
         authManager.lockNow()
     }
 
@@ -408,5 +493,105 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         // Stop the clipboard monitoring timer
         clipboardManager.stopMonitoring()
+        DistributedNotificationCenter.default().removeObserver(self)
+    }
+
+    // MARK: - Welcome, About, and Help
+
+    /// Shows the first-launch window. Clipboard polling starts when it closes,
+    /// so the explanation is on screen before macOS can show the pasteboard alert.
+    private func showWelcome() {
+        let controller = WelcomeWindowController { [weak self] in
+            self?.clipboardManager.startMonitoring()
+            self?.updateClipboardAccessMenuItem()
+            // Drop the controller after windowWillClose returns. Releasing it
+            // inside that callback releases the window mid-close.
+            DispatchQueue.main.async {
+                self?.welcomeController = nil
+            }
+        }
+        welcomeController = controller
+        controller.present()
+    }
+
+    /// Standard About panel. The copyright and version come from Info.plist.
+    @objc func showAbout(_ sender: Any?) {
+        AppActivation.activateOurApp(from: NSWorkspace.shared.frontmostApplication)
+        let credits = NSAttributedString(
+            string: "History stays on this Mac, encrypted with CryptoKit. Nothing is collected or sent off the device.",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11),
+                .foregroundColor: NSColor.labelColor
+            ]
+        )
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+    }
+
+    /// In-app help. No network request.
+    @objc func showHelp(_ sender: Any?) {
+        if helpController == nil {
+            helpController = HelpWindowController()
+        }
+        AppActivation.activateOurApp(from: NSWorkspace.shared.frontmostApplication)
+        helpController?.showWindow(nil)
+        helpController?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: - Paste Automatically
+
+    /// Toggles synthesized ⌘V. Off by default.
+    ///
+    /// Turning it on asks for Accessibility permission. If the prompt does
+    /// not appear (the App Sandbox often suppresses it) or the user has not
+    /// granted access yet, the preference is still saved and every paste
+    /// falls back to copying plus the "Copied — press ⌘V" HUD.
+    @objc func togglePasteAutomatically() {
+        let currentlyOn = UserDefaults.standard.bool(forKey: Preferences.pasteAutomatically)
+        if currentlyOn {
+            UserDefaults.standard.set(false, forKey: Preferences.pasteAutomatically)
+            updatePasteAutomaticallyMenuItem()
+            return
+        }
+
+        let trusted = AccessibilityPermission.promptIfNeeded()
+        UserDefaults.standard.set(true, forKey: Preferences.pasteAutomatically)
+        updatePasteAutomaticallyMenuItem()
+        if !trusted {
+            AccessibilityPermission.showDeniedGuidance()
+        }
+    }
+
+    /// Puts a check next to Paste Automatically when the setting is on.
+    func updatePasteAutomaticallyMenuItem() {
+        let isOn = UserDefaults.standard.bool(forKey: Preferences.pasteAutomatically)
+        if let menu = statusItem?.menu,
+           let item = menu.item(withTitle: "Paste Automatically") {
+            item.state = isOn ? .on : .off
+        }
+    }
+
+    // MARK: - Clipboard access status
+
+    /// Refreshes checkmarks and the pasteboard-denied row when the menu opens.
+    @objc func menuWillOpen(_ menu: NSMenu) {
+        clipboardManager?.refreshAccessStatus()
+        updateClipboardAccessMenuItem()
+        updatePasteAutomaticallyMenuItem()
+        updateLaunchAtLoginMenuItem()
+        updateClearOnLockMenuItem()
+        updateAuthTimeoutMenuItems()
+    }
+
+    /// Shows or hides the "clipboard access is off" row.
+    func updateClipboardAccessMenuItem() {
+        guard let menu = statusItem?.menu else { return }
+        let denied = clipboardManager?.isAccessDenied ?? false
+        menu.item(withIdentifier: clipboardAccessItemIdentifier)?.isHidden = !denied
+        menu.item(withIdentifier: clipboardAccessSeparatorIdentifier)?.isHidden = !denied
+    }
+
+    /// Opens Privacy & Security → Paste from Other Apps.
+    @objc func openPasteboardSettings() {
+        NSWorkspace.shared.open(SystemSettings.pasteboard)
     }
 }
