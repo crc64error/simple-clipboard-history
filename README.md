@@ -1,6 +1,8 @@
 # Simple Clipboard History
 
-A lightweight, native macOS clipboard manager built with Swift, designed as both a functional tool and an educational resource for learning macOS development.
+A lightweight, native clipboard manager built with Swift, designed as both a functional tool and an educational resource.
+
+The shipping app is the macOS menu bar app. An iPhone app and a share extension live in the same Xcode project. They do not change the Mac target. See [IOS.md](IOS.md) to run the iPhone app.
 
 ![macOS](https://img.shields.io/badge/macOS-15.5%2B-blue)
 ![Swift](https://img.shields.io/badge/Swift-5.0-orange)
@@ -62,6 +64,7 @@ To mitigate these risks, Simple Clipboard History includes:
 - ✅ **Copy, then paste**: Choosing an item copies it and shows “Copied — press ⌘V”
 - ✅ **Paste Automatically**: Optional, off by default. Sends ⌘V only after you turn it on and grant Accessibility
 - ✅ **Smart Deduplication**: Moves duplicates to the top instead of creating copies
+- ✅ **Split into list**: A history item with line breaks, tabs, semicolons, or commas can open as its own list. Copying one value uses the same Paste Automatically setting. Lists are stored separately and do not count toward the 10-item history cap
 
 ## 🚀 Installation
 
@@ -159,6 +162,9 @@ To add to Homebrew, we need to:
 ## 🏗️ Project Structure
 
 ```
+ClipboardCore/                     # Shared by the iPhone app and the share extension. The Mac target does not link this yet.
+Simple Clipboard History iOS/      # SwiftUI iPhone app (iOS 17+)
+ClipboardHistoryShare/             # "Save to Clipboard History" share extension
 Simple Clipboard History/
 ├── AppDelegate.swift              # Main app controller, menu bar setup
 ├── ClipboardManager.swift         # Clipboard monitoring and history storage
@@ -234,6 +240,7 @@ MIT License - see [LICENSE](LICENSE) file for details.
 - [ ] Search/filter history
 - [ ] Homebrew distribution
 - [ ] Snippets and templates
+- [x] iPhone v1: in-app history, system Paste button, share extension, Face ID lock (no iCloud yet)
 
 ## 💬 Support
 

@@ -1,5 +1,6 @@
 // Import Cocoa framework - provides all the UI and application foundation classes for macOS
 import Cocoa
+import ClipboardCore
 // Import ServiceManagement - provides APIs for managing login items and launch services
 import ServiceManagement
 
@@ -38,6 +39,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Optional because the window is only created when the user requests to see history,
     /// and is nil when not displayed.
     var historyWindow: ClipboardHistoryWindow?
+
+    /// The split-list panel. Kept here, not on the history window, because
+    /// the history window closes itself as soon as this panel becomes key.
+    var splitListWindow: SplitListWindow?
 
     /// Gates history access behind Touch ID / Apple Watch / password.
     /// See AuthManager for how the timeout-based re-authentication works.
@@ -306,6 +311,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             clipboardManager: clipboardManager,
             previousApplication: previousApp
         )
+        historyWindow?.onSplitItem = { [weak self] item in
+            // Next turn, so the history row button finishes before its window
+            // resigns key and closes.
+            DispatchQueue.main.async {
+                self?.presentSplitList(for: item, previousApp: previousApp)
+            }
+        }
 
         // Ask to become the active app before making the window key, so number
         // keys reach the list. On macOS 14 and later this is a request, and
@@ -320,6 +332,24 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Note: makeKeyAndOrderFront is a method on NSWindow, not NSWindowController
         // So we access it through the window property
         historyWindow?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Shows the values inside one history item. Copying a value uses the
+    /// same Paste Automatically path as choosing the whole item. There is
+    /// no new hotkey.
+    private func presentSplitList(for item: ClipboardManager.ClipboardItem, previousApp: NSRunningApplication?) {
+        guard ListParser.canSplit(item.content) else { return }
+        let panel = SplitListWindow(
+            clipboardManager: clipboardManager,
+            sourceItem: item,
+            previousApplication: previousApp
+        )
+        panel.onClose = { [weak self] in
+            self?.splitListWindow = nil
+        }
+        splitListWindow = panel
+        panel.showWindow(nil)
+        panel.window?.makeKeyAndOrderFront(nil)
     }
 
     /// Sets the authentication timeout from a "Require Authentication" menu selection.
@@ -415,6 +445,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// (passwords, credit cards, etc.) and want to ensure it's removed.
     @objc func clearHistory() {
         clipboardManager.clearHistory()
+        splitListWindow?.close()
+        splitListWindow = nil
     }
 
     /// Toggles the "Clear on Screen Lock" security setting.
@@ -468,11 +500,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func screenDidLock() {
         historyWindow?.close()
         historyWindow = nil
+        splitListWindow?.close()
+        splitListWindow = nil
 
         // Check if the user has enabled the "clear on lock" feature
         let shouldClear = UserDefaults.standard.bool(forKey: Preferences.clearOnScreenLock)
 
-        // If enabled, clear the history (memory and the encrypted file)
+        // If enabled, clear the history and any split lists (memory and the
+        // encrypted files). The history cap is not involved.
         if shouldClear {
             clipboardManager.clearHistory()
         }

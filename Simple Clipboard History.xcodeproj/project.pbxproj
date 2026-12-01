@@ -6,14 +6,82 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		B17E100D2EB5788B00F5ED01 /* ClipboardCore in Frameworks */ = {isa = PBXBuildFile; productRef = B17E100C2EB5788B00F5ED1D /* ClipboardCore */; };
+		E17E40012EB5788B00F5ED21 /* ClipboardCore in Frameworks */ = {isa = PBXBuildFile; productRef = E17E40022EB5788B00F5ED22 /* ClipboardCore */; };
+		B17E10122EB5788B00F5ED02 /* ClipboardAuth in Frameworks */ = {isa = PBXBuildFile; productRef = B17E10112EB5788B00F5ED1E /* ClipboardAuth */; };
+		B17E100E2EB5788B00F5ED03 /* ClipboardHistoryShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C17E20012EB5788B00F5ED08 /* ClipboardHistoryShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C17E200D2EB5788B00F5ED04 /* ClipboardCore in Frameworks */ = {isa = PBXBuildFile; productRef = C17E200C2EB5788B00F5ED1F /* ClipboardCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		B17E10102EB5788B00F5ED05 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A47E372A2EB5788B00F5EDCA /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C17E20062EB5788B00F5ED14;
+			remoteInfo = ClipboardHistoryShare;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		B17E10072EB5788B00F5ED06 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				B17E100E2EB5788B00F5ED03 /* ClipboardHistoryShare.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
 		A47E37322EB5788B00F5EDCA /* Simple Clipboard History.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Simple Clipboard History.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		B17E10012EB5788B00F5ED07 /* Simple Clipboard History iOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Simple Clipboard History iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		C17E20012EB5788B00F5ED08 /* ClipboardHistoryShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ClipboardHistoryShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		B17E100B2EB5788B00F5ED09 /* Exceptions for "Simple Clipboard History iOS" folder in "Simple Clipboard History iOS" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				SimpleClipboardHistoryiOS.entitlements,
+			);
+			target = B17E10062EB5788B00F5ED13 /* Simple Clipboard History iOS */;
+		};
+		C17E200B2EB5788B00F5ED0A /* Exceptions for "ClipboardHistoryShare" folder in "ClipboardHistoryShare" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+				ClipboardHistoryShare.entitlements,
+			);
+			target = C17E20062EB5788B00F5ED14 /* ClipboardHistoryShare */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A47E37342EB5788B00F5EDCA /* Simple Clipboard History */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = "Simple Clipboard History";
+			sourceTree = "<group>";
+		};
+		B17E10022EB5788B00F5ED0B /* Simple Clipboard History iOS */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				B17E100B2EB5788B00F5ED09 /* Exceptions for "Simple Clipboard History iOS" folder in "Simple Clipboard History iOS" target */,
+			);
+			path = "Simple Clipboard History iOS";
+			sourceTree = "<group>";
+		};
+		C17E20022EB5788B00F5ED0C /* ClipboardHistoryShare */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				C17E200B2EB5788B00F5ED0A /* Exceptions for "ClipboardHistoryShare" folder in "ClipboardHistoryShare" target */,
+			);
+			path = ClipboardHistoryShare;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -23,6 +91,24 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E17E40012EB5788B00F5ED21 /* ClipboardCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B17E10032EB5788B00F5ED0D /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B17E100D2EB5788B00F5ED01 /* ClipboardCore in Frameworks */,
+				B17E10122EB5788B00F5ED02 /* ClipboardAuth in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C17E20032EB5788B00F5ED0E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C17E200D2EB5788B00F5ED04 /* ClipboardCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -33,6 +119,8 @@
 			isa = PBXGroup;
 			children = (
 				A47E37342EB5788B00F5EDCA /* Simple Clipboard History */,
+				B17E10022EB5788B00F5ED0B /* Simple Clipboard History iOS */,
+				C17E20022EB5788B00F5ED0C /* ClipboardHistoryShare */,
 				A47E37332EB5788B00F5EDCA /* Products */,
 			);
 			sourceTree = "<group>";
@@ -41,6 +129,8 @@
 			isa = PBXGroup;
 			children = (
 				A47E37322EB5788B00F5EDCA /* Simple Clipboard History.app */,
+				B17E10012EB5788B00F5ED07 /* Simple Clipboard History iOS.app */,
+				C17E20012EB5788B00F5ED08 /* ClipboardHistoryShare.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -65,10 +155,60 @@
 			);
 			name = "Simple Clipboard History";
 			packageProductDependencies = (
+				E17E40022EB5788B00F5ED22 /* ClipboardCore */,
 			);
 			productName = "Simple Clipboard History";
 			productReference = A47E37322EB5788B00F5EDCA /* Simple Clipboard History.app */;
 			productType = "com.apple.product-type.application";
+		};
+		B17E10062EB5788B00F5ED13 /* Simple Clipboard History iOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B17E100A2EB5788B00F5ED1A /* Build configuration list for PBXNativeTarget "Simple Clipboard History iOS" */;
+			buildPhases = (
+				B17E10042EB5788B00F5ED0F /* Sources */,
+				B17E10032EB5788B00F5ED0D /* Frameworks */,
+				B17E10052EB5788B00F5ED11 /* Resources */,
+				B17E10072EB5788B00F5ED06 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B17E100F2EB5788B00F5ED15 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				B17E10022EB5788B00F5ED0B /* Simple Clipboard History iOS */,
+			);
+			name = "Simple Clipboard History iOS";
+			packageProductDependencies = (
+				B17E100C2EB5788B00F5ED1D /* ClipboardCore */,
+				B17E10112EB5788B00F5ED1E /* ClipboardAuth */,
+			);
+			productName = "Simple Clipboard History iOS";
+			productReference = B17E10012EB5788B00F5ED07 /* Simple Clipboard History iOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+		C17E20062EB5788B00F5ED14 /* ClipboardHistoryShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C17E200A2EB5788B00F5ED1B /* Build configuration list for PBXNativeTarget "ClipboardHistoryShare" */;
+			buildPhases = (
+				C17E20042EB5788B00F5ED10 /* Sources */,
+				C17E20032EB5788B00F5ED0E /* Frameworks */,
+				C17E20052EB5788B00F5ED12 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				C17E20022EB5788B00F5ED0C /* ClipboardHistoryShare */,
+			);
+			name = ClipboardHistoryShare;
+			packageProductDependencies = (
+				C17E200C2EB5788B00F5ED1F /* ClipboardCore */,
+			);
+			productName = ClipboardHistoryShare;
+			productReference = C17E20012EB5788B00F5ED08 /* ClipboardHistoryShare.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -81,6 +221,12 @@
 				LastUpgradeCheck = 1640;
 				TargetAttributes = {
 					A47E37312EB5788B00F5EDCA = {
+						CreatedOnToolsVersion = 16.4;
+					};
+					B17E10062EB5788B00F5ED13 = {
+						CreatedOnToolsVersion = 16.4;
+					};
+					C17E20062EB5788B00F5ED14 = {
 						CreatedOnToolsVersion = 16.4;
 					};
 				};
@@ -97,15 +243,34 @@
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A47E37332EB5788B00F5EDCA /* Products */;
 			projectDirPath = "";
+			packageReferences = (
+				D17E30012EB5788B00F5ED1C /* XCLocalSwiftPackageReference "ClipboardCore" */,
+			);
 			projectRoot = "";
 			targets = (
 				A47E37312EB5788B00F5EDCA /* Simple Clipboard History */,
+				B17E10062EB5788B00F5ED13 /* Simple Clipboard History iOS */,
+				C17E20062EB5788B00F5ED14 /* ClipboardHistoryShare */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		A47E37302EB5788B00F5EDCA /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B17E10052EB5788B00F5ED11 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C17E20052EB5788B00F5ED12 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -122,7 +287,29 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B17E10042EB5788B00F5ED0F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C17E20042EB5788B00F5ED10 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		B17E100F2EB5788B00F5ED15 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C17E20062EB5788B00F5ED14 /* ClipboardHistoryShare */;
+			targetProxy = B17E10102EB5788B00F5ED05 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		A47E37552EB5788B00F5EDCA /* Debug */ = {
@@ -313,6 +500,142 @@
 			};
 			name = Release;
 		};
+		B17E10082EB5788B00F5ED16 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "Simple Clipboard History iOS/SimpleClipboardHistoryiOS.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = UURCK7YHDX;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Simple Clipboard History";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID unlocks your clipboard history on this iPhone. The passcode works when Face ID does not.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xxaix.Simple-Clipboard-History.iOS";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		B17E10092EB5788B00F5ED17 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "Simple Clipboard History iOS/SimpleClipboardHistoryiOS.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = UURCK7YHDX;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Simple Clipboard History";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID unlocks your clipboard history on this iPhone. The passcode works when Face ID does not.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xxaix.Simple-Clipboard-History.iOS";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		C17E20082EB5788B00F5ED18 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "ClipboardHistoryShare/ClipboardHistoryShare.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = UURCK7YHDX;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "ClipboardHistoryShare/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Save to Clipboard History";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xxaix.Simple-Clipboard-History.iOS.ShareExtension";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		C17E20092EB5788B00F5ED19 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "ClipboardHistoryShare/ClipboardHistoryShare.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = UURCK7YHDX;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "ClipboardHistoryShare/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Save to Clipboard History";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xxaix.Simple-Clipboard-History.iOS.ShareExtension";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -334,7 +657,56 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+
+		B17E100A2EB5788B00F5ED1A /* Build configuration list for PBXNativeTarget "Simple Clipboard History iOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B17E10082EB5788B00F5ED16 /* Debug */,
+				B17E10092EB5788B00F5ED17 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C17E200A2EB5788B00F5ED1B /* Build configuration list for PBXNativeTarget "ClipboardHistoryShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C17E20082EB5788B00F5ED18 /* Debug */,
+				C17E20092EB5788B00F5ED19 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		D17E30012EB5788B00F5ED1C /* XCLocalSwiftPackageReference "ClipboardCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ClipboardCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		B17E100C2EB5788B00F5ED1D /* ClipboardCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D17E30012EB5788B00F5ED1C /* XCLocalSwiftPackageReference "ClipboardCore" */;
+			productName = ClipboardCore;
+		};
+		B17E10112EB5788B00F5ED1E /* ClipboardAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D17E30012EB5788B00F5ED1C /* XCLocalSwiftPackageReference "ClipboardCore" */;
+			productName = ClipboardAuth;
+		};
+		C17E200C2EB5788B00F5ED1F /* ClipboardCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D17E30012EB5788B00F5ED1C /* XCLocalSwiftPackageReference "ClipboardCore" */;
+			productName = ClipboardCore;
+		};
+		E17E40022EB5788B00F5ED22 /* ClipboardCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D17E30012EB5788B00F5ED1C /* XCLocalSwiftPackageReference "ClipboardCore" */;
+			productName = ClipboardCore;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A47E372A2EB5788B00F5EDCA /* Project object */;
 }

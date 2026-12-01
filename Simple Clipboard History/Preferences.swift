@@ -20,6 +20,10 @@ enum Preferences {
 
     /// Set after the first-launch window is dismissed.
     static let hasShownWelcome = "hasShownWelcome"
+
+    /// When true, choosing a row in a split list removes that row after the
+    /// copy. Absent means off. Same UserDefaults reason as the other keys.
+    static let splitListPasteAndRemove = "splitListPasteAndRemove"
 }
 
 // MARK: - System Settings

@@ -2,6 +2,9 @@
 import Foundation
 // Import CryptoKit for AES-GCM encryption (Apple's modern cryptography framework)
 import CryptoKit
+// Split-list bytes use the same AES-GCM helper as the iPhone store. This
+// file still owns the Mac history key and the history.enc format.
+import ClipboardCore
 // Import Security for Keychain access (where we store the encryption key)
 import Security
 // Import os for logging Keychain failures without ever logging clipboard text
@@ -142,6 +145,56 @@ final class HistoryStore {
     func deleteFile() {
         guard let url = fileURL else { return }
         try? FileManager.default.removeItem(at: url)
+        // Split lists live in a sibling file so the history array (and its
+        // 10-item cap) stays what it was. Clearing history clears both.
+        if let listsURL = listsFileURL {
+            try? FileManager.default.removeItem(at: listsURL)
+        }
+    }
+
+    /// Loads split lists saved beside history. A missing file is an empty
+    /// book, not an error. A decrypt failure also returns an empty book and
+    /// leaves `history.enc` alone.
+    func loadSplitLists() -> [SplitListRecord] {
+        guard let url = listsFileURL,
+              FileManager.default.fileExists(atPath: url.path),
+              let key = encryptionKey(),
+              let combined = try? Data(contentsOf: url) else {
+            return []
+        }
+        do {
+            return try SplitListFile.open(combined, using: key)
+        } catch {
+            logger.error("Failed to decrypt split lists; leaving history as it is")
+            return []
+        }
+    }
+
+    /// Writes split lists with the history key. An empty book deletes the
+    /// file so a cleared list does not leave ciphertext behind.
+    func saveSplitLists(_ lists: [SplitListRecord]) {
+        guard let url = listsFileURL else {
+            logger.error("Application Support directory is unavailable; split lists were not saved")
+            return
+        }
+        if lists.isEmpty {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        guard let key = encryptionKey() else { return }
+        do {
+            let combined = try SplitListFile.seal(lists, using: key)
+            try combined.write(to: url, options: .atomic)
+        } catch {
+            logger.error("Failed to save encrypted split lists: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// `lists.enc` next to `history.enc`. Touching `fileURL` creates the
+    /// Application Support directory when it is missing.
+    private var listsFileURL: URL? {
+        guard let historyURL = fileURL else { return nil }
+        return historyURL.deletingLastPathComponent().appendingPathComponent("lists.enc")
     }
 
     // MARK: - Encryption Key Management

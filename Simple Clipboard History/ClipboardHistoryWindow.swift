@@ -1,5 +1,6 @@
 // Import Cocoa for all UI components (NSWindow, NSTableView, etc.)
 import Cocoa
+import ClipboardCore
 
 // MARK: - ClipboardHistoryWindow
 
@@ -36,6 +37,11 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
     /// The table view that displays the clipboard history items.
     /// Implicitly unwrapped (!) because it's created in setupUI() and always exists after.
     private var tableView: NSTableView!
+
+    /// Opens the split-list panel for one history row. The app delegate
+    /// sets this so the panel outlives this window (this window closes
+    /// when it resigns key, which happens as the panel appears).
+    var onSplitItem: ((ClipboardManager.ClipboardItem) -> Void)?
 
     // MARK: - Initialization
 
@@ -335,52 +341,16 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
         // Get the item from history
         let item = clipboardManager.history[index]
 
-        // Put it on the system clipboard. This happens either way, so a
-        // missing Accessibility permission never loses the user's selection.
-        clipboardManager.copyToClipboard(item: item)
-
-        // Close this window immediately
-        close()
-
-        // Hand focus back before any key event. yield + activate is the
-        // macOS 14 path; ignoringOtherApps is ignored by the system now.
-        let handedOff = AppActivation.handOff(to: previousApplication)
-
-        let autoPaste = UserDefaults.standard.bool(forKey: Preferences.pasteAutomatically)
-        if autoPaste && handedOff && AccessibilityPermission.isTrusted {
-            // Wait a moment, then simulate Command+V.
-            // .now() + 0.2 means "200 milliseconds from now", long enough
-            // for the previous app to become active again.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                self.simulatePaste()
-            }
-        } else {
-            CopyFeedbackHUD.show()
+        // Copy, close this window, then hand focus back. Paste Automatically
+        // still decides between the HUD and ⌘V. That decision lives in
+        // HistoryPaste so the split-list panel can use it without closing.
+        HistoryPaste.deliver(
+            text: item.content,
+            clipboardManager: clipboardManager,
+            previousApplication: previousApplication
+        ) { [weak self] in
+            self?.close()
         }
-    }
-
-    /// Simulates a Command+V key press to paste the clipboard content.
-    ///
-    /// Called only after Paste Automatically is on and Accessibility trust
-    /// was confirmed. The events are posted to the session event stream
-    /// (the stream a sandboxed app is allowed to write once the user has
-    /// granted Accessibility), not the HID stream.
-    private func simulatePaste() {
-        // .combinedSessionState is the merged keyboard state for this login session.
-        let source = CGEventSource(stateID: .combinedSessionState)
-
-        // Virtual key 0x09 is the V key in the USB HID standard
-        let keyVDown = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: true)
-        let keyVUp = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: false)
-
-        // .maskCommand is the Command (⌘) key flag
-        keyVDown?.flags = .maskCommand
-        keyVUp?.flags = .maskCommand
-
-        // .cgSessionEventTap delivers the events to the focused app.
-        // .cghidEventTap is the hardware stream and is blocked by the sandbox.
-        keyVDown?.post(tap: .cgSessionEventTap)
-        keyVUp?.post(tap: .cgSessionEventTap)
     }
 
     // MARK: - NSTableViewDataSource
@@ -417,6 +387,7 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         // Get the clipboard item for this row
         let item = clipboardManager.history[row]
+        let canSplit = ListParser.canSplit(item.content)
 
         // Create a container view for this row
         let cellView = NSView(frame: NSRect(x: 0, y: 0, width: tableView.bounds.width, height: 60))
@@ -437,10 +408,11 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
         // wrappingLabelWithString creates a non-editable, non-selectable text field
         let contentLabel = NSTextField(wrappingLabelWithString: item.content)
 
-        // Position next to the number, with some padding
-        // Width leaves room for the number label on the left AND the trash
-        // button on the right edge
-        contentLabel.frame = NSRect(x: 50, y: 5, width: tableView.bounds.width - 95, height: 50)
+        // Position next to the number, with some padding.
+        // Width leaves room for the number label and the buttons on the right.
+        // Rows that can split have one extra button. Other rows stay as they were.
+        let trailingButtons: CGFloat = canSplit ? 128 : 95
+        contentLabel.frame = NSRect(x: 50, y: 5, width: tableView.bounds.width - trailingButtons, height: 50)
 
         contentLabel.font = NSFont.systemFont(ofSize: 12)
 
@@ -451,6 +423,19 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
         contentLabel.maximumNumberOfLines = 2
 
         cellView.addSubview(contentLabel)
+
+        if canSplit {
+            let splitButton = NSButton(
+                image: NSImage(systemSymbolName: "list.bullet", accessibilityDescription: "Split into list")!,
+                target: self,
+                action: #selector(splitButtonClicked(_:))
+            )
+            splitButton.frame = NSRect(x: tableView.bounds.width - 70, y: 18, width: 28, height: 24)
+            splitButton.isBordered = false
+            splitButton.toolTip = "Split into list"
+            splitButton.tag = row
+            cellView.addSubview(splitButton)
+        }
 
         // Create the trash button (deletes this single item from history)
         // NSButton(image:target:action:) creates an icon-only button
@@ -488,6 +473,14 @@ class ClipboardHistoryWindow: NSWindowController, NSTableViewDelegate, NSTableVi
     /// - Parameter sender: The clicked button; its tag holds the row index
     @objc private func deleteButtonClicked(_ sender: NSButton) {
         deleteItem(at: sender.tag)
+    }
+
+    /// Opens the split-list panel for this row. The button consumes the
+    /// click, so this does not paste the whole clipboard item.
+    @objc private func splitButtonClicked(_ sender: NSButton) {
+        let row = sender.tag
+        guard row >= 0, row < clipboardManager.history.count else { return }
+        onSplitItem?(clipboardManager.history[row])
     }
 
     /// Deletes the history item at the given row and refreshes the table.
