@@ -52,8 +52,48 @@ public final class HistoryStore: @unchecked Sendable {
                 return []
             }
             lastProblem = nil
-            return readUnlocked(at: fileURL)
+            return readUnlocked(at: fileURL).items
         }
+    }
+
+    public func loadLists() -> [SplitListRecord] {
+        withLock {
+            guard let fileURL else { return [] }
+            return readUnlocked(at: fileURL).lists
+        }
+    }
+
+    /// Replaces the split lists and writes them with the current history items.
+    /// Lists whose source item is no longer in history are dropped here, so a
+    /// deleted or trimmed item cannot leave a list behind.
+    @discardableResult
+    public func saveLists(_ lists: [SplitListRecord]) -> Bool {
+        let saved: Bool = withLock {
+            guard let fileURL else {
+                lastProblem = "The App Group container is not available. Enable App Group \(AppIdentity.appGroupID) on the app and the share extension."
+                return false
+            }
+            var stored = readUnlocked(at: fileURL)
+            if lastProblem != nil {
+                return false
+            }
+            stored.lists = lists
+            do {
+                try writeUnlocked(stored, to: fileURL)
+                lastProblem = nil
+                return true
+            } catch {
+                if lastProblem == nil {
+                    lastProblem = "The split list could not be saved."
+                }
+                logger.error("Failed to save split lists: \(error.localizedDescription, privacy: .public)")
+                return false
+            }
+        }
+        if saved {
+            HistoryChangeNotifier.post()
+        }
+        return saved
     }
 
     @discardableResult
@@ -67,16 +107,16 @@ public final class HistoryStore: @unchecked Sendable {
                     lastProblem = "The App Group container is not available. Enable App Group \(AppIdentity.appGroupID) on the app and the share extension."
                     return .unavailable
                 }
-                var items = readUnlocked(at: fileURL)
-                items = HistoryList.inserting(
+                var stored = readUnlocked(at: fileURL)
+                stored.items = HistoryList.inserting(
                     normalized: text,
-                    into: items,
+                    into: stored.items,
                     limit: SharedSettings.historyLimit(in: defaults)
                 )
                 do {
-                    try writeUnlocked(items, to: fileURL)
+                    try writeUnlocked(stored, to: fileURL)
                     lastProblem = nil
-                    return .saved(items)
+                    return .saved(stored.items)
                 } catch {
                     if lastProblem == nil {
                         lastProblem = "History could not be saved. Check Keychain Sharing for \(AppIdentity.keychainGroupSuffix)."
@@ -99,16 +139,17 @@ public final class HistoryStore: @unchecked Sendable {
                 lastProblem = "The App Group container is not available."
                 return (.unavailable, false)
             }
-            let existing = readUnlocked(at: fileURL)
+            var stored = readUnlocked(at: fileURL)
             if lastProblem != nil {
                 return (.unavailable, false)
             }
-            let items = HistoryList.removing(id: id, from: existing)
-            guard items.count != existing.count else {
-                return (.saved(existing), false)
+            let items = HistoryList.removing(id: id, from: stored.items)
+            guard items.count != stored.items.count else {
+                return (.saved(stored.items), false)
             }
+            stored.items = items
             do {
-                try writeUnlocked(items, to: fileURL)
+                try writeUnlocked(stored, to: fileURL)
                 lastProblem = nil
                 return (.saved(items), true)
             } catch {
@@ -143,16 +184,17 @@ public final class HistoryStore: @unchecked Sendable {
     public func trimToCurrentLimit() -> HistorySaveResult {
         let outcome: (HistorySaveResult, Bool) = withLock {
             guard let fileURL else { return (.unavailable, false) }
-            let existing = readUnlocked(at: fileURL)
+            var stored = readUnlocked(at: fileURL)
             if lastProblem != nil {
                 return (.unavailable, false)
             }
-            let trimmed = HistoryList.trimmed(existing, limit: SharedSettings.historyLimit(in: defaults))
-            guard trimmed.count != existing.count else {
-                return (.saved(existing), false)
+            let trimmed = HistoryList.trimmed(stored.items, limit: SharedSettings.historyLimit(in: defaults))
+            guard trimmed.count != stored.items.count else {
+                return (.saved(stored.items), false)
             }
+            stored.items = trimmed
             do {
-                try writeUnlocked(trimmed, to: fileURL)
+                try writeUnlocked(stored, to: fileURL)
                 return (.saved(trimmed), true)
             } catch {
                 logger.error("Failed to trim history: \(error.localizedDescription, privacy: .public)")
@@ -166,27 +208,31 @@ public final class HistoryStore: @unchecked Sendable {
     }
 
     public static func items(fromJSON data: Data) -> [ClipboardItem]? {
+        storedHistory(fromJSON: data)?.items
+    }
+
+    static func storedHistory(fromJSON data: Data) -> StoredHistory? {
         let decoder = JSONDecoder()
         if let envelope = try? decoder.decode(ClipboardItem.Envelope.self, from: data),
            envelope.schemaVersion >= 1 {
-            return envelope.items
+            return StoredHistory(items: envelope.items, lists: envelope.splitLists)
         }
         if let items = try? decoder.decode([ClipboardItem].self, from: data) {
-            return items
+            return StoredHistory(items: items, lists: [])
         }
         return nil
     }
 
     // MARK: - Private
 
-    private func readUnlocked(at fileURL: URL) -> [ClipboardItem] {
+    private func readUnlocked(at fileURL: URL) -> StoredHistory {
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             lastProblem = nil
-            return []
+            return StoredHistory()
         }
         guard let key = keyStore.encryptionKey() else {
             lastProblem = "The encryption key is not in the Keychain. Enable Keychain Sharing for \(AppIdentity.keychainGroupSuffix) on the app and the share extension, then run again."
-            return []
+            return StoredHistory()
         }
 
         var combined: Data?
@@ -196,30 +242,32 @@ public final class HistoryStore: @unchecked Sendable {
         }
         guard let combined else {
             lastProblem = "The history file could not be read."
-            return []
+            return StoredHistory()
         }
 
         do {
             let sealedBox = try AES.GCM.SealedBox(combined: combined)
             let json = try AES.GCM.open(sealedBox, using: key)
-            guard let items = Self.items(fromJSON: json) else {
+            guard let stored = Self.storedHistory(fromJSON: json) else {
                 throw HistoryStoreError.unreadable
             }
             lastProblem = nil
-            return items
+            return stored
         } catch {
             quarantine(fileURL)
             lastProblem = "Saved history could not be decrypted. The unreadable file was renamed beside it, and new items will start a fresh history."
             logger.error("Failed to decrypt history; the file was renamed and left in place")
-            return []
+            return StoredHistory()
         }
     }
 
-    private func writeUnlocked(_ items: [ClipboardItem], to fileURL: URL) throws {
+    private func writeUnlocked(_ stored: StoredHistory, to fileURL: URL) throws {
         guard let key = keyStore.encryptionKey() else {
             throw HistoryStoreError.unavailable
         }
-        let envelope = ClipboardItem.Envelope(items: items)
+        let sourceIDs = Set(stored.items.map(\.id))
+        let lists = stored.lists.filter { sourceIDs.contains($0.sourceItemID) }
+        let envelope = ClipboardItem.Envelope(items: stored.items, splitLists: lists)
         let json = try JSONEncoder().encode(envelope)
         let sealedBox = try AES.GCM.seal(json, using: key)
         guard let combined = sealedBox.combined else {
@@ -268,6 +316,11 @@ public final class HistoryStore: @unchecked Sendable {
         defer { lock.unlock() }
         return body()
     }
+}
+
+struct StoredHistory: Equatable {
+    var items: [ClipboardItem] = []
+    var lists: [SplitListRecord] = []
 }
 
 private enum HistoryStoreError: Error {

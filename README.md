@@ -64,6 +64,7 @@ To mitigate these risks, Simple Clipboard History includes:
 - ✅ **Copy, then paste**: Choosing an item copies it and shows “Copied — press ⌘V”
 - ✅ **Paste Automatically**: Optional, off by default. Sends ⌘V only after you turn it on and grant Accessibility
 - ✅ **Smart Deduplication**: Moves duplicates to the top instead of creating copies
+- ✅ **Split into list**: A history item with line breaks, tabs, semicolons, or commas can open as its own list. Copying one value uses the same Paste Automatically setting. Lists are stored separately and do not count toward the 10-item history cap
 
 ## 🚀 Installation
 

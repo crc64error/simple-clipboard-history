@@ -16,6 +16,9 @@ public enum SharedSettings {
         public static let autoCheckOnOpen = "autoCheckOnOpen"
         public static let lockTimeout = "historyLockTimeout"
         public static let lastHandledChangeCount = "lastHandledPasteboardChangeCount"
+        /// When true, pasting a value from a split list removes that row.
+        /// Missing means off.
+        public static let splitListPasteAndRemove = "splitListPasteAndRemove"
     }
 
     /// Same sentinels as the Mac `AuthManager`.
@@ -73,5 +76,13 @@ public enum SharedSettings {
         } else {
             defaults.removeObject(forKey: Key.lastHandledChangeCount)
         }
+    }
+
+    public static func splitListPasteAndRemove(in defaults: UserDefaults = defaults) -> Bool {
+        defaults.bool(forKey: Key.splitListPasteAndRemove)
+    }
+
+    public static func setSplitListPasteAndRemove(_ value: Bool, in defaults: UserDefaults = defaults) {
+        defaults.set(value, forKey: Key.splitListPasteAndRemove)
     }
 }

@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		B17E100D2EB5788B00F5ED01 /* ClipboardCore in Frameworks */ = {isa = PBXBuildFile; productRef = B17E100C2EB5788B00F5ED1D /* ClipboardCore */; };
+		E17E40012EB5788B00F5ED21 /* ClipboardCore in Frameworks */ = {isa = PBXBuildFile; productRef = E17E40022EB5788B00F5ED22 /* ClipboardCore */; };
 		B17E10122EB5788B00F5ED02 /* ClipboardAuth in Frameworks */ = {isa = PBXBuildFile; productRef = B17E10112EB5788B00F5ED1E /* ClipboardAuth */; };
 		B17E100E2EB5788B00F5ED03 /* ClipboardHistoryShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C17E20012EB5788B00F5ED08 /* ClipboardHistoryShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		C17E200D2EB5788B00F5ED04 /* ClipboardCore in Frameworks */ = {isa = PBXBuildFile; productRef = C17E200C2EB5788B00F5ED1F /* ClipboardCore */; };
@@ -90,6 +91,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E17E40012EB5788B00F5ED21 /* ClipboardCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -153,6 +155,7 @@
 			);
 			name = "Simple Clipboard History";
 			packageProductDependencies = (
+				E17E40022EB5788B00F5ED22 /* ClipboardCore */,
 			);
 			productName = "Simple Clipboard History";
 			productReference = A47E37322EB5788B00F5EDCA /* Simple Clipboard History.app */;
@@ -694,6 +697,11 @@
 			productName = ClipboardAuth;
 		};
 		C17E200C2EB5788B00F5ED1F /* ClipboardCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D17E30012EB5788B00F5ED1C /* XCLocalSwiftPackageReference "ClipboardCore" */;
+			productName = ClipboardCore;
+		};
+		E17E40022EB5788B00F5ED22 /* ClipboardCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = D17E30012EB5788B00F5ED1C /* XCLocalSwiftPackageReference "ClipboardCore" */;
 			productName = ClipboardCore;

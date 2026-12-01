@@ -5,6 +5,7 @@ struct HistoryView: View {
     @ObservedObject var model: HistoryModel
     @State private var query = ""
     @State private var confirmClear = false
+    @State private var splitSource: ClipboardItem?
 
     private var filtered: [ClipboardItem] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -51,11 +52,34 @@ struct HistoryView: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityHint("Copies this item")
+                            .swipeActions(edge: .leading) {
+                                if model.canSplit(item) {
+                                    Button {
+                                        splitSource = item
+                                    } label: {
+                                        Label("Split into list", systemImage: "list.bullet")
+                                    }
+                                    .tint(.accentColor)
+                                }
+                            }
                             .swipeActions(edge: .trailing) {
                                 Button(role: .destructive) {
                                     model.delete(item.id)
                                 } label: {
                                     Label("Delete", systemImage: "trash")
+                                }
+                            }
+                            .contextMenu {
+                                if model.canSplit(item) {
+                                    Button("Split into list") {
+                                        splitSource = item
+                                    }
+                                }
+                                Button("Copy") {
+                                    model.copyToPasteboard(item)
+                                }
+                                Button("Delete", role: .destructive) {
+                                    model.delete(item.id)
                                 }
                             }
                         }
@@ -92,7 +116,10 @@ struct HistoryView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This deletes the encrypted history on this iPhone. It does not clear the system clipboard.")
+                Text("This deletes the encrypted history and any split lists on this iPhone. It does not clear the system clipboard.")
+            }
+            .navigationDestination(item: $splitSource) { item in
+                SplitListView(model: model, source: item)
             }
             .overlay(alignment: .bottom) {
                 if let toast = model.toast {

@@ -1,5 +1,9 @@
 // Import Cocoa for NSPasteboard (clipboard) and Timer classes
 import Cocoa
+// Split lists live in ClipboardCore. The Mac history file itself stays the
+// array this manager already writes. Linking the package does not replace
+// HistoryStore or AuthManager.
+import ClipboardCore
 // Import UniformTypeIdentifiers so a file on the pasteboard can be recognized
 // as text or not without reading the file's bytes.
 import UniformTypeIdentifiers
@@ -55,7 +59,12 @@ class ClipboardManager {
     /// Handles encrypted persistence of history to disk.
     /// This lets history survive app restarts and logouts - see HistoryStore
     /// for the security design (AES-GCM encryption, key in the Keychain).
-    private let store = HistoryStore()
+    // Qualified so this is the menu bar app's store, not ClipboardCore.HistoryStore.
+    private let store = Simple_Clipboard_History.HistoryStore()
+
+    /// Split lists attached to history items. They are not part of `history`
+    /// and do not count toward `maxHistorySize`.
+    private var splitBook = SplitListBook()
 
     /// True when macOS will refuse programmatic pasteboard reads.
     /// The menu shows a status row while this is true. Before macOS 15.4
@@ -84,6 +93,18 @@ class ClipboardManager {
     /// (first launch) or decryption fails, we simply start with an empty list.
     init() {
         history = store.load()
+        // Items saved before they had ids get one on load. Write them back
+        // once so a split list can stay attached to the same item.
+        if history.contains(where: \.idAssignedOnLoad) {
+            store.save(history)
+        }
+        splitBook = SplitListBook(lists: store.loadSplitLists())
+        let sourceIDs = Set(history.map(\.id))
+        let listCount = splitBook.lists.count
+        splitBook.prune(keepingSourceIDs: sourceIDs)
+        if splitBook.lists.count != listCount {
+            store.saveSplitLists(splitBook.lists)
+        }
     }
 
     // MARK: - ClipboardItem
@@ -98,6 +119,11 @@ class ClipboardManager {
     /// - We don't need reference semantics
     /// - Structs are simpler and more efficient for small data like this
     struct ClipboardItem: Equatable, Codable {
+        /// Stable id so a split list stays attached when this text is copied
+        /// again and moved to the front. Equality below ignores it: two items
+        /// with the same text are still one history entry.
+        let id: UUID
+
         /// The text content that was copied.
         let content: String
 
@@ -105,9 +131,46 @@ class ClipboardManager {
         /// Currently stored but not displayed - could be used for showing timestamps in UI.
         let timestamp: Date
 
+        /// True when this id was invented while reading an older history file
+        /// that had no id. Not written to disk.
+        let idAssignedOnLoad: Bool
+
+        init(content: String, timestamp: Date, id: UUID = UUID(), idAssignedOnLoad: Bool = false) {
+            self.id = id
+            self.content = content
+            self.timestamp = timestamp
+            self.idAssignedOnLoad = idAssignedOnLoad
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id
+            case content
+            case timestamp
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            content = try container.decode(String.self, forKey: .content)
+            timestamp = try container.decode(Date.self, forKey: .timestamp)
+            if let id = try container.decodeIfPresent(UUID.self, forKey: .id) {
+                self.id = id
+                idAssignedOnLoad = false
+            } else {
+                self.id = UUID()
+                idAssignedOnLoad = true
+            }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(id, forKey: .id)
+            try container.encode(content, forKey: .content)
+            try container.encode(timestamp, forKey: .timestamp)
+        }
+
         /// Defines how two ClipboardItems are compared for equality.
         ///
-        /// We only compare content, not timestamps, because we consider two items
+        /// We only compare content, not timestamps or ids, because we consider two items
         /// with the same text to be duplicates even if copied at different times.
         ///
         /// - Parameters:
@@ -188,9 +251,11 @@ class ClipboardManager {
     /// Note: This only clears our app's history, not the system clipboard itself.
     func clearHistory() {
         history.removeAll()
+        splitBook.removeAll()
 
-        // Also remove the encrypted file from disk, so no copy of the
-        // cleared history remains anywhere
+        // Also remove the encrypted files from disk, so no copy of the
+        // cleared history or its split lists remains anywhere.
+        // The history limit is unchanged. Lists were never part of that count.
         store.deleteFile()
     }
 
@@ -208,10 +273,49 @@ class ClipboardManager {
         // Guard against out-of-bounds indices (e.g. stale UI state)
         guard index >= 0 && index < history.count else { return }
 
+        let removedID = history[index].id
         history.remove(at: index)
+        splitBook.removeLists(forSourceItemID: removedID)
 
-        // Persist the updated history so the deletion survives a restart
+        // Persist the updated history so the deletion survives a restart.
+        // The source item's split list is deleted with it.
         store.save(history)
+        store.saveSplitLists(splitBook.lists)
+    }
+
+    /// The split list already saved for this history item, if the user has
+    /// opened one. Nil when the text is not a list or it was never split.
+    func splitList(for itemID: UUID) -> SplitListRecord? {
+        splitBook.list(forSourceItemID: itemID)
+    }
+
+    /// Opens the existing split list, or creates one from the item's text.
+    /// Nil when the text does not contain at least two values.
+    @discardableResult
+    func ensureSplitList(for item: ClipboardItem) -> SplitListRecord? {
+        let before = splitBook.lists.count
+        let record = splitBook.listForSource(id: item.id, text: item.content)
+        if splitBook.lists.count != before {
+            persistSplitBook()
+        }
+        return record
+    }
+
+    /// Applies a separator the user picked in the list window and re-splits
+    /// the original clipboard text.
+    @discardableResult
+    func updateSplitListSeparator(_ separator: ListSeparator, listID: UUID) -> SplitListRecord? {
+        let record = splitBook.setSeparator(separator, listID: listID)
+        persistSplitBook()
+        return splitBook.list(id: listID) ?? record
+    }
+
+    /// Drops one value after it was pasted, when Paste and remove is on.
+    @discardableResult
+    func removeSplitListValue(listID: UUID, at index: Int) -> SplitListRecord? {
+        _ = splitBook.removeValue(at: index, listID: listID)
+        persistSplitBook()
+        return splitBook.list(id: listID)
     }
 
     // MARK: - Private Methods
@@ -301,8 +405,12 @@ class ClipboardManager {
             return
         }
 
-        // Create a new clipboard item with current content and timestamp
-        let newItem = ClipboardItem(content: content, timestamp: Date())
+        // Keep the id when this text is already in history, so its split list
+        // stays attached as the row moves to the front. A brand-new string
+        // gets a new id. Copying is otherwise unchanged: no extra hotkey,
+        // and this path still only runs for a normal pasteboard change.
+        let preservedID = history.first { $0.content == content }?.id
+        let newItem = ClipboardItem(content: content, timestamp: Date(), id: preservedID ?? UUID())
 
         // Check if this is the same as the most recent item
         // This can happen if the user copies the same thing twice in a row
@@ -326,8 +434,22 @@ class ClipboardManager {
             history = Array(history.prefix(maxHistorySize))
         }
 
-        // Persist the updated history (encrypted) so it survives restarts
+        // Persist the updated history (encrypted) so it survives restarts.
+        // If the cap dropped an older item, its split list is dropped too.
+        // The cap itself is still maxHistorySize. Lists are not rows.
+        persistHistoryAndLists()
+    }
+
+    /// Writes history and drops split lists whose source item is gone.
+    private func persistHistoryAndLists() {
         store.save(history)
+        splitBook.prune(keepingSourceIDs: Set(history.map(\.id)))
+        store.saveSplitLists(splitBook.lists)
+    }
+
+    private func persistSplitBook() {
+        splitBook.prune(keepingSourceIDs: Set(history.map(\.id)))
+        store.saveSplitLists(splitBook.lists)
     }
 
     /// True when the pasteboard carries a marker that history apps should
@@ -378,18 +500,27 @@ class ClipboardManager {
     ///
     /// - Parameter item: The clipboard item to copy to the system clipboard
     func copyToClipboard(item: ClipboardItem) {
+        copyPlainText(item.content)
+    }
+
+    /// Puts an arbitrary string on the clipboard and ignores that change.
+    ///
+    /// Split-list rows use this so pasting one value does not create a new
+    /// history item. The change count is updated first-thing after the write,
+    /// same as copying a history row.
+    func copyPlainText(_ text: String) {
         let pasteboard = NSPasteboard.general
 
         // Clear the current clipboard contents
         // This is required before setting new content
         pasteboard.clearContents()
 
-        // Set the item's content as a string on the clipboard
-        pasteboard.setString(item.content, forType: .string)
+        // Set the string on the clipboard
+        pasteboard.setString(text, forType: .string)
 
         // Update our change count to match the new clipboard state
         // This prevents checkClipboard() from adding this item to history
-        // (since we just took it FROM history)
+        // (since we just took it FROM history, or from a split list)
         lastChangeCount = pasteboard.changeCount
     }
 }

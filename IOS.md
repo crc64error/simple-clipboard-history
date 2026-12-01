@@ -118,6 +118,22 @@ The lock screen appears first. The default is the Mac app's 15-minute grace peri
 
 If this phone has no passcode at all, iOS cannot ask, and the list opens. That matches the Mac app.
 
+## Split into list
+
+Copying stays a normal copy. There is no new copy hotkey. On the Mac, ⌘V is still posted only when Paste Automatically was already on.
+
+A history row that contains a separator gets **Split into list**. The separator is chosen automatically: line breaks, then tabs, then semicolons, then commas. Quoted CSV stays one value, so `"Smith, John"` is not split on the comma inside the quotes. Blank pieces are dropped. The list window can switch the separator, which splits the original text again.
+
+Click or tap a value to copy or paste it, in any order. On the Mac that is the same path as choosing a history row: with Paste Automatically off, the HUD says **Copied — press ⌘V**; with it on, the app pastes. On iPhone, a tap copies and shows **Copied**, because iOS cannot type into the other app.
+
+**Paste and remove** is off until you turn it on, and that choice is remembered. After a value is pasted it leaves the list. When none remain, the window says **All items used** and offers to close.
+
+A list holds at most 128 values. A longer source keeps the first 128 and says **Showing 128 of N**. The list is its own encrypted record attached to that history item. It does not count toward the history limit, and the limit is unchanged (10 on the Mac, the setting you picked on iPhone). Clear History and Clear on Screen Lock remove lists. Deleting the source item removes its list.
+
+On the Mac the list is a floating panel that stays open while you paste. The history popup still closes when it loses focus. On iPhone, swipe the row to the right, or use the context menu, to open the list.
+
+No new entitlement. The new setting is another UserDefaults value for this app, already covered by the existing privacy manifest (`CA92.1`).
+
 ## Manual test checklist
 
 Do these on the phone. The Mac app can stay installed; it does not read this history.
@@ -170,6 +186,30 @@ Do these on the phone. The Mac app can stay installed; it does not read this his
 - [ ] Set 15 minutes. Switch away and back immediately. It does not ask.
 - [ ] Lock the iPhone with the side button, unlock the phone, and open the app. It asks again.
 - [ ] Set Off. It stops asking. Set 15 minutes again when you want the default.
+
+**Split into list (Mac)**
+
+- [ ] Copy a sentence with no commas or line breaks. Its history row has no Split into list button. Double-click still copies the whole item the way it did before.
+- [ ] Copy `one, two, three`. The row shows Split into list. Open it. The separator is Commas. Three rows. Click them in any order.
+- [ ] With Paste Automatically off, each click shows **Copied — press ⌘V** and does not type into the other app. The panel stays open.
+- [ ] Turn Paste Automatically on (and grant Accessibility if you use that). A click pastes into the previous app. Turn it off again when you are done.
+- [ ] Copy `"Smith, John", Jane`. Two values: `Smith, John` and `Jane`.
+- [ ] Copy three lines. The separator is Newlines, even if a line also contains a comma. Switch the separator to Commas and the rows follow the original text.
+- [ ] Paste and remove is off. Turn it on, click a row, and that row disappears. Quit and reopen the list: it stays off or on as you left it, and removed rows stay removed.
+- [ ] Use every row. The panel says **All items used** and Close dismisses it.
+- [ ] Copy 130 comma-separated values. The panel says **Showing 128 of 130** and lists the first 128.
+- [ ] The history list is still capped at 10. The split list did not add 128 history rows.
+- [ ] Delete the source history item, or choose Clear History. The list is gone after relaunch. With Clear on Screen Lock on, lock the screen and confirm both the history and the list are gone.
+
+**Split into list (iPhone)**
+
+- [ ] A row with commas, line breaks, tabs, or semicolons has Split into list on a right swipe and in the context menu. A plain sentence does not.
+- [ ] Open it. Tap a value. It copies, with the same **Copied** confirmation as a history row. It does not jump into another app.
+- [ ] Quoted `Smith, John` stays one value. Newlines beat commas. The separator picker changes the rows.
+- [ ] Paste and remove is off until you turn it on, and it stays that way after you leave and come back.
+- [ ] After the last value, the screen says **All items used** and Close returns to history.
+- [ ] A source longer than 128 values says **Showing 128 of N**.
+- [ ] The history cap in Settings is unchanged. Deleting the source item, or Clear, removes the list. Relaunch and it is still gone.
 
 **Privacy**
 

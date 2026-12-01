@@ -109,7 +109,59 @@ final class HistoryModel: ObservableObject {
     }
 
     func copyToPasteboard(_ item: ClipboardItem) {
-        UIPasteboard.general.string = item.text
+        copyPlainText(item.text)
+    }
+
+    /// Copies one split-list value the same way a history row copies: onto
+    /// the clipboard, with feedback, and without reading the pasteboard.
+    /// iOS has no Paste Automatically setting, so this does not type into
+    /// another app. When Paste and remove is on, the row is dropped after
+    /// the copy. The returned record is the list after that change.
+    @discardableResult
+    func copySplitValue(_ value: String, listID: UUID, index: Int) -> SplitListRecord? {
+        copyPlainText(value)
+        guard SharedSettings.splitListPasteAndRemove() else {
+            return splitList(id: listID)
+        }
+        var book = SplitListBook(lists: store.loadLists())
+        _ = book.removeValue(at: index, listID: listID)
+        guard store.saveLists(book.lists) else {
+            statusMessage = store.lastProblem
+            return splitList(id: listID)
+        }
+        return book.list(id: listID)
+    }
+
+    func canSplit(_ item: ClipboardItem) -> Bool {
+        ListParser.canSplit(item.text)
+    }
+
+    func ensureSplitList(for item: ClipboardItem) -> SplitListRecord? {
+        var book = SplitListBook(lists: store.loadLists())
+        let before = book.lists
+        let record = book.listForSource(id: item.id, text: item.text)
+        if book.lists != before, !store.saveLists(book.lists) {
+            statusMessage = store.lastProblem
+        }
+        return record
+    }
+
+    func updateSplitSeparator(_ separator: ListSeparator, listID: UUID) -> SplitListRecord? {
+        var book = SplitListBook(lists: store.loadLists())
+        _ = book.setSeparator(separator, listID: listID)
+        guard store.saveLists(book.lists) else {
+            statusMessage = store.lastProblem
+            return splitList(id: listID)
+        }
+        return book.list(id: listID)
+    }
+
+    func splitList(id: UUID) -> SplitListRecord? {
+        SplitListBook(lists: store.loadLists()).list(id: id)
+    }
+
+    private func copyPlainText(_ text: String) {
+        UIPasteboard.general.string = text
         // Our own write bumps the change count. Remember it so auto-check
         // does not treat the copy as a new external clipboard.
         SharedSettings.setLastHandledChangeCount(UIPasteboard.general.changeCount)
